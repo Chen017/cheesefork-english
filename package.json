@@ -1,6 +1,6 @@
 {
   "name": "cheesefork-english",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Chrome & Edge MV3 extension that localizes CheeseFork (cheesefork.cf) to full English & LTR with official Technion SAP course data and free student review translation.",
   "private": true,
   "type": "module",

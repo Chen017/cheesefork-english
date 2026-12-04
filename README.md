@@ -1,5 +1,9 @@
 # CheeseFork English
 
+[![Build & Test Extension](https://github.com/Chen017/cheesefork-english/actions/workflows/build-extension.yml/badge.svg)](https://github.com/Chen017/cheesefork-english/actions/workflows/build-extension.yml)
+[![Latest Release](https://img.shields.io/github/v/release/Chen017/cheesefork-english?label=Download%20Release)](https://github.com/Chen017/cheesefork-english/releases/latest)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://github.com/Chen017/cheesefork-english/blob/main/LICENSE)
+
 A Manifest V3 browser extension for **Chrome** and **Edge** that provides full English and Left-to-Right (LTR) localization for both [CheeseFork](https://cheesefork.cf/) (`cheesefork.cf`) and [Technion Exam Scans](https://scans.cheesefork.cf/) (`scans.cheesefork.cf`), while preserving 100% of native features (Google login sync, shared schedules, conflict detection, prerequisite filters, iCalendar export, grade histograms, student reviews, and exam scans upload/editing).
 
 ## Features
@@ -14,25 +18,25 @@ A Manifest V3 browser extension for **Chrome** and **Edge** that provides full E
 
 ## Installation (Chrome & Edge — Developer Mode)
 
-1. Clone this repository or download the `cheesefork-english-chrome-edge.zip` artifact from [GitHub Actions / Releases](https://github.com/Chen017/cheesefork-english) and extract it (or run `npm run build` locally to generate `dist/`).
+1. Download **`cheesefork-english-chrome-edge.zip`** directly from [**Latest GitHub Release**](https://github.com/Chen017/cheesefork-english/releases/latest) and extract it to a folder (or clone this repo and run `npm run build` to generate `dist/`).
 2. Open your browser's Extensions page:
    - **Chrome**: navigate to `chrome://extensions`
    - **Edge**: navigate to `edge://extensions`
 3. Turn on **Developer mode**.
-4. Click **Load unpacked** and select the `dist/` folder inside this project.
-5. Visit [https://cheesefork.cf/](https://cheesefork.cf/).
+4. Click **Load unpacked** and select the extracted folder (or `dist/`).
+5. Visit [https://cheesefork.cf/](https://cheesefork.cf/) or [https://scans.cheesefork.cf/](https://scans.cheesefork.cf/).
 
 ---
 
 ## 中文快速安装说明
 
-1. 下载并解压项目，或进入项目根目录运行 `npm run build` 生成 `dist/` 文件夹（已预构建可直接加载）。
+1. 前往 [**Latest Release 页面**](https://github.com/Chen017/cheesefork-english/releases/latest) 直接下载 **`cheesefork-english-chrome-edge.zip`** 并解压到本地文件夹（或克隆仓库后运行 `npm run build` 生成 `dist/`）。
 2. 打开浏览器扩展管理页：
-   - **Chrome**: 地址栏输入 `chrome://extensions`
-   - **Edge**: 地址栏输入 `edge://extensions`
-3. 打开右上角/左侧的 **开发者模式（Developer mode）**。
-4. 点击 **加载已解压的扩展程序（Load unpacked）**，选择本项目中的 `dist` 文件夹。
-5. 打开或刷新 [https://cheesefork.cf/](https://cheesefork.cf/) 即可使用全英文界面与英文课程搜索/介绍。
+   - **Chrome**：地址栏输入 `chrome://extensions`
+   - **Edge**：地址栏输入 `edge://extensions`
+3. 打开 **开发者模式（Developer mode）**。
+4. 点击 **加载已解压的扩展程序（Load unpacked）**，选择刚才解压出的文件夹（或 `dist`）。
+5. 打开或刷新 [https://cheesefork.cf/](https://cheesefork.cf/) 或 [https://scans.cheesefork.cf/](https://scans.cheesefork.cf/) 即可使用。
 
 ---
 
