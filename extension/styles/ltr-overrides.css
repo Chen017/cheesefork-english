@@ -1,0 +1,186 @@
+/*
+ * CheeseFork English - LTR Layout Overrides & Translation UI Styles
+ * Scoped under html.cf-en-active so disabling English mode leaves zero CSS side-effects.
+ */
+
+html.cf-en-active,
+html.cf-en-active body {
+    direction: ltr !important;
+    text-align: left;
+}
+
+/* Navbar: put CheeseFork brand on the left, links flowing left-to-right */
+html.cf-en-active #top-navbar .navbar-brand {
+    order: -1;
+    margin-left: 0 !important;
+    margin-right: 1rem !important;
+}
+
+html.cf-en-active #top-navbar .navbar-nav {
+    margin-left: 0 !important;
+    margin-right: auto !important;
+}
+
+html.cf-en-active .unread-count-badge {
+    right: -7px;
+    left: auto;
+}
+
+/* Intro.js done button in LTR */
+html.cf-en-active .introjs-donebutton {
+    float: right !important;
+}
+
+/* Selectize course search + filter button positioned cleanly on the right in LTR */
+html.cf-en-active .selectize-control.single.course-select .selectize-input:after {
+    left: auto !important;
+    right: calc(0.75rem + 42px) !important;
+}
+
+html.cf-en-active .selectize-control.course-select .selectize-input > input {
+    padding-left: 0 !important;
+    padding-right: 58px !important;
+}
+
+html.cf-en-active .selectize-control.course-select .selectize-input .course-select-filter-button {
+    left: auto !important;
+    right: 0 !important;
+    border-radius: 0 0.2rem 0.2rem 0 !important;
+}
+
+/* Course button list: drag handle on left, info badge on right */
+html.cf-en-active .course-button-list-drag-handle {
+    left: 5px !important;
+    right: auto !important;
+}
+
+html.cf-en-active .course-button-list-item {
+    padding-left: 1.35rem;
+    padding-right: 0.75rem;
+}
+
+/* Filter modal result count aligned left in LTR */
+html.cf-en-active #filter-result {
+    margin-left: 0 !important;
+    margin-right: auto !important;
+}
+
+/* FullCalendar LTR event text & spacing */
+html.cf-en-active .course-calendar .fc-event {
+    direction: ltr !important;
+}
+
+html.cf-en-active .calendar-item-unselected-hide-button {
+    right: calc(min(5px, 20%));
+    left: auto;
+}
+
+/* Exam study-days arrow: point right (->) for chronological LTR reading */
+html.cf-en-active #course-exam-info .exam-info-left-arrow {
+    transform: rotate(-45deg) !important;
+    -webkit-transform: rotate(-45deg) !important;
+}
+
+/* Student feedback box footer & indicators */
+html.cf-en-active #course-feedback-carousel .box-footer {
+    text-align: right !important;
+}
+
+html.cf-en-active #course-feedback-carousel .timeline-box {
+    border-radius: 15px;
+    border-top-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+html.cf-en-active #course-feedback-carousel .carousel-indicators {
+    justify-content: center;
+}
+
+/* Modal header close button alignment for Bootstrap 4 LTR */
+html.cf-en-active .modal-header .close {
+    margin: -1rem -1rem -1rem auto;
+}
+
+html.cf-en-active .bootstrap-dialog .bootstrap-dialog-header {
+    flex-direction: row;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+html.cf-en-active .bootstrap-dialog .bootstrap-dialog-close-button {
+    margin-left: auto;
+    margin-right: 0;
+}
+
+/* Course info modal text alignment */
+html.cf-en-active .course-information,
+html.cf-en-active .course-feedback,
+html.cf-en-active .inline-histograms,
+html.cf-en-active .course-metadata-diff-container {
+    direction: ltr;
+    text-align: left;
+}
+
+/* Review translation controls */
+.cf-en-review-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    padding-top: 5px;
+    border-top: 1px dashed rgba(128, 128, 128, 0.35);
+    font-size: 0.78rem;
+    color: #555;
+}
+
+.cf-en-review-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(30, 64, 175, 0.1);
+    color: #1e40af;
+    font-weight: 500;
+}
+
+.cf-en-review-toggle {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #007bff;
+    cursor: pointer;
+    font-size: 0.78rem;
+    text-decoration: underline;
+}
+
+.cf-en-review-toggle:hover {
+    color: #0056b3;
+}
+
+@media (prefers-color-scheme: dark) {
+    .cf-en-review-bar {
+        color: #adb5bd;
+    }
+    .cf-en-review-badge {
+        background: rgba(96, 165, 250, 0.16);
+        color: #93c5fd;
+    }
+    .cf-en-review-toggle {
+        color: #60a5fa;
+    }
+}
+
+/* Subtle English Mode footer badge */
+.cf-en-footer-pill {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    background: rgba(30, 64, 175, 0.12);
+    color: #1e40af;
+    vertical-align: middle;
+}

@@ -1,0 +1,228 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const DIST = path.join(ROOT, 'dist');
+
+function loadExtensionScript(relPath, extraGlobals = {}) {
+    const code = fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        fetch: globalThis.fetch,
+        URL,
+        TextEncoder,
+        TextDecoder,
+        Map,
+        Set,
+        Promise,
+        Math,
+        Date,
+        RegExp,
+        Array,
+        Object,
+        String,
+        Number,
+        Boolean,
+        Error,
+        encodeURIComponent,
+        decodeURIComponent,
+        ...extraGlobals
+    };
+    sandbox.globalThis = sandbox;
+    sandbox.window = sandbox;
+    vm.runInNewContext(code, sandbox, { filename: relPath });
+    return sandbox;
+}
+
+const i18nCtx = loadExtensionScript('extension/src/i18n-ui.js');
+const I18n = i18nCtx.CheeseForkI18n;
+
+const bgCtx = loadExtensionScript('extension/background.js');
+const Bg = bgCtx.CheeseForkBg;
+
+test('dist/ manifest.json, DNR rules, vendor assets, and icons are complete and valid MV3', () => {
+    const manifestPath = path.join(DIST, 'manifest.json');
+    assert.ok(fs.existsSync(manifestPath), 'dist/manifest.json must exist');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    assert.equal(manifest.manifest_version, 3);
+
+    const rulesPath = path.join(DIST, 'rules/dnr_rules.json');
+    const rules = JSON.parse(fs.readFileSync(rulesPath, 'utf8'));
+    assert.ok(rules.length >= 5);
+    for (const r of rules) {
+        if (r.action?.redirect?.extensionPath) {
+            const p = path.join(DIST, r.action.redirect.extensionPath.replace(/^\//, ''));
+            assert.ok(fs.existsSync(p), `DNR target missing: ${r.action.redirect.extensionPath}`);
+        }
+    }
+
+    assert.ok(fs.existsSync(path.join(DIST, 'vendor/bootstrap-4.0.0.min.css')));
+    assert.ok(fs.existsSync(path.join(DIST, 'vendor/fc-locale-en-shim.js')));
+    assert.ok(fs.existsSync(path.join(DIST, 'icons/icon128.png')));
+});
+
+test('dist/data/ English course bundles have >99% English coverage', () => {
+    const common = JSON.parse(fs.readFileSync(path.join(DIST, 'data/common_dict.json'), 'utf8'));
+    assert.ok(common.bundledSemesters.includes('202601'));
+    assert.ok(Object.keys(common.faculties).length >= 24);
+    assert.ok(Object.keys(common.buildings).length >= 30);
+    assert.ok(Object.keys(common.staff).length >= 1500);
+    assert.ok(Object.keys(common.courseNames).length >= 1500);
+
+    const sem2026 = JSON.parse(fs.readFileSync(path.join(DIST, 'data/courses_en_202601.json'), 'utf8'));
+    const courses = Object.values(sem2026.courses);
+    assert.ok(courses.length > 1000);
+    const hebNames = courses.filter((c) => /[\u0590-\u05FF]/.test(c.n || '')).length;
+    const hebNotes = courses.filter((c) => /[\u0590-\u05FF]/.test(c.nt || '')).length;
+    assert.equal(hebNames, 0, 'Expected 0 leftover Hebrew course names');
+    assert.equal(hebNotes, 0, 'Expected 0 leftover Hebrew course notes');
+});
+
+test('i18n-ui translates all major static and parameterized Hebrew UI strings', () => {
+    assert.equal(I18n.hasHebrew('שלום'), true);
+    assert.equal(I18n.hasHebrew('Hello'), false);
+
+    const samples = [
+        ['כניסה', 'Login'],
+        ['ייצוא לקובץ iCalendar', 'Export iCalendar'],
+        ['סינון קורסים', 'Filter Courses'],
+        ['חורף 2026-2027', 'Winter 2026-2027'],
+        ['אביב 2026', 'Spring 2026'],
+        ['קיץ 2026', 'Summer 2026'],
+        ['מציג מידע עבור סמסטר חורף 2026-2027.', 'Showing data for Winter 2026-2027.'],
+        ['מקצוע אחד, 3 נקודות', '1 course, 3 credits'],
+        ['5 מקצועות, 19.5 נקודות', '5 courses, 19.5 credits'],
+        ['מציג 120 מתוך 1277 קורסים', 'Showing 120 of 1277 courses'],
+        ['13 חוות דעת', '13 reviews'],
+        ['הסתרת אירועים מסוג Lecture', 'Hide Lecture events'],
+        ['ועוד 3 אחרים', '+3 more'],
+        ['02340114 - מבוא למדעי המחשב (לא מועבר בסמסטר)', '02340114 - מבוא למדעי המחשב (Not offered this semester)']
+    ];
+
+    for (const [heb, expected] of samples) {
+        assert.equal(I18n.translatePhrase(heb), expected, `Failed phrase: ${heb}`);
+    }
+});
+
+test('CourseLocalizer localizes display strings without mutating raw Hebrew course structures', () => {
+    const rawCourse = {
+        general: {
+            'מספר מקצוע': '02340124',
+            'שם מקצוע': 'מבוא לתכנות מערכות',
+            'פקולטה': 'הפקולטה למדעי המחשב',
+            'מסגרת לימודים': 'לימודי הסמכה',
+            'נקודות': '4',
+            'סילבוס': 'סילבוס בעברית',
+            'מקצועות קדם': '(02340114) או (02340117)',
+            'אחראים': 'ד"ר הילה פלג',
+            'מועד א': '01-02-2027 09:00 - 12:00',
+            'הערות': 'הערה בעברית'
+        },
+        schedule: [
+            {
+                'קבוצה': 10,
+                'מס.': 10,
+                'סוג': 'הרצאה',
+                'יום': 'ראשון',
+                'שעה': '10:30 - 12:30',
+                'בניין': 'טאוב- מדמ"ח',
+                'חדר': '1',
+                'מרצה/מתרגל': 'ד"ר הילה פלג'
+            }
+        ]
+    };
+
+    const mockDoc = {
+        createElement: () => ({
+            _text: '',
+            set textContent(v) { this._text = String(v); },
+            get innerHTML() {
+                return this._text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            }
+        })
+    };
+
+    const localizerCtx = loadExtensionScript('extension/src/course-localizer.js', { document: mockDoc });
+    const { CourseLocalizer } = localizerCtx.CheeseForkLocalizer;
+
+    const localizer = new CourseLocalizer({
+        commonDict: {
+            faculties: { 'הפקולטה למדעי המחשב': 'Faculty of Computer Science' },
+            frameworks: { 'לימודי הסמכה': 'Undergraduate' },
+            lessonTypes: { 'הרצאה': 'Lecture' },
+            buildings: { 'טאוב- מדמ"ח': 'Taub (Computer Science)' },
+            academicTitles: { 'ד"ר': 'Dr.' },
+            staff: { 'ד"ר הילה פלג': 'Dr. Hila Peleg' },
+            courseNames: {}
+        },
+        semesterCourses: {
+            '02340124': {
+                n: 'Introduction to Systems Programming',
+                s: 'Advanced C programming and memory management.',
+                r: 'Dr. Hila Peleg',
+                nt: 'English note'
+            }
+        }
+    });
+
+    const fakeCourseManager = {
+        getGeneralInfo: () => rawCourse.general,
+        isComputerScienceCourse: () => true,
+        toOldCourseNumber: () => '234124'
+    };
+
+    const desc = localizer.buildEnglishDescription(fakeCourseManager, '02340124', {
+        html: true,
+        relatedCourseInfo: true,
+        links: true
+    });
+
+    assert.ok(desc.includes('02340124 - Introduction to Systems Programming'));
+    assert.ok(desc.includes('Faculty: Faculty of Computer Science'));
+    assert.ok(desc.includes('Study Framework: Undergraduate'));
+    assert.ok(desc.includes('Advanced C programming and memory management.'));
+    assert.ok(desc.includes('Prerequisites: (02340114) OR (02340117)'));
+    assert.ok(desc.includes('sap-language=EN&sap-ui-language=EN'));
+    assert.ok(!/[\u0590-\u05FF]/.test(desc), 'Description should contain zero Hebrew');
+
+    const calTitle = localizer.formatLessonTitle(fakeCourseManager, '02340124', rawCourse.schedule[0]);
+    assert.equal(calTitle, 'Lecture 10\nTaub (Computer Science) 1\nDr. Hila Peleg\nIntroduction to Systems Programming');
+
+    // Raw object remains untouched
+    assert.equal(rawCourse.general['שם מקצוע'], 'מבוא לתכנות מערכות');
+    assert.equal(rawCourse.schedule[0]['סוג'], 'הרצאה');
+    assert.equal(rawCourse.schedule[0]['יום'], 'ראשון');
+});
+
+test('background translator falls back across free providers when primary fails', async () => {
+    const calls = [];
+    const mockFetch = async (url) => {
+        calls.push(url);
+        if (url.includes('translate.googleapis.com')) {
+            return { ok: false, status: 429 };
+        }
+        if (url.includes('clients5.google.com')) {
+            return { ok: false, status: 503 };
+        }
+        if (url.includes('mymemory.translated.net')) {
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    responseData: { translatedText: 'Great lecturer and fair exam.' }
+                })
+            };
+        }
+        throw new Error('Unexpected URL: ' + url);
+    };
+
+    const res = await Bg.translateBatch(['מרצה מעולה ומבחן הוגן'], mockFetch);
+    assert.equal(res.translations[0], 'Great lecturer and fair exam.');
+    assert.equal(res.provider, 'mymemory');
+    assert.equal(calls.length, 3);
+});

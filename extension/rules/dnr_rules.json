@@ -1,0 +1,97 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/vendor/bootstrap-4.0.0.min.css"
+      }
+    },
+    "condition": {
+      "urlFilter": "||cheesefork.cf/modules/bootstrap-rtl/css/bootstrap.min.css",
+      "initiatorDomains": [
+        "cheesefork.cf"
+      ],
+      "resourceTypes": [
+        "stylesheet"
+      ]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/vendor/empty.css"
+      }
+    },
+    "condition": {
+      "urlFilter": "||cheesefork.cf/modules/intro.js/introjs-rtl.min.css",
+      "initiatorDomains": [
+        "cheesefork.cf"
+      ],
+      "resourceTypes": [
+        "stylesheet"
+      ]
+    }
+  },
+  {
+    "id": 3,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/vendor/fc-locale-en-shim.js"
+      }
+    },
+    "condition": {
+      "urlFilter": "||cheesefork.cf/modules/fullcalendar/locale/he.js",
+      "initiatorDomains": [
+        "cheesefork.cf"
+      ],
+      "resourceTypes": [
+        "script"
+      ]
+    }
+  },
+  {
+    "id": 4,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "url": "https://www.gstatic.com/firebasejs/ui/3.3.0/firebase-ui-auth.css"
+      }
+    },
+    "condition": {
+      "urlFilter": "https://www.gstatic.com/firebasejs/ui/3.3.0/firebase-ui-auth-rtl.css",
+      "initiatorDomains": [
+        "cheesefork.cf"
+      ],
+      "resourceTypes": [
+        "stylesheet"
+      ]
+    }
+  },
+  {
+    "id": 5,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "url": "https://www.gstatic.com/firebasejs/ui/3.3.0/firebase-ui-auth__en.js"
+      }
+    },
+    "condition": {
+      "urlFilter": "https://www.gstatic.com/firebasejs/ui/3.3.0/firebase-ui-auth__iw.js",
+      "initiatorDomains": [
+        "cheesefork.cf"
+      ],
+      "resourceTypes": [
+        "script"
+      ]
+    }
+  }
+]

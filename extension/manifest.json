@@ -1,0 +1,85 @@
+{
+  "manifest_version": 3,
+  "name": "CheeseFork English",
+  "version": "1.0.0",
+  "description": "Full English & LTR localization for CheeseFork (cheesefork.cf) using official Technion SAP course data and free student review translation.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "CheeseFork English",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "permissions": [
+    "declarativeNetRequest",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://cheesefork.cf/*",
+    "https://www.gstatic.com/*",
+    "https://translate.googleapis.com/*",
+    "https://clients5.google.com/*",
+    "https://api.mymemory.translated.net/*",
+    "https://raw.githubusercontent.com/*"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "ltr_assets",
+        "enabled": true,
+        "path": "rules/dnr_rules.json"
+      }
+    ]
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://cheesefork.cf/*"
+      ],
+      "js": [
+        "content-bridge.js"
+      ],
+      "run_at": "document_start",
+      "world": "ISOLATED"
+    },
+    {
+      "matches": [
+        "https://cheesefork.cf/*"
+      ],
+      "js": [
+        "src/i18n-ui.js",
+        "src/course-localizer.js",
+        "src/review-translator.js",
+        "page-inject.js"
+      ],
+      "css": [
+        "styles/ltr-overrides.css"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "vendor/*",
+        "data/*",
+        "styles/*"
+      ],
+      "matches": [
+        "https://cheesefork.cf/*"
+      ]
+    }
+  ]
+}

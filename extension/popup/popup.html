@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>CheeseFork English</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="cf-popup">
+    <header class="header">
+      <img src="../icons/icon48.png" alt="CheeseFork English" class="logo">
+      <div>
+        <h1>CheeseFork English</h1>
+        <p class="subtitle">Full English &amp; LTR for cheesefork.cf</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <label class="toggle-row">
+        <span>
+          <strong>Enable English Mode</strong>
+          <small>Switches layout to LTR and translates UI &amp; catalog</small>
+        </span>
+        <input type="checkbox" id="opt-enabled">
+      </label>
+
+      <label class="toggle-row">
+        <span>
+          <strong>Auto-translate student reviews</strong>
+          <small>Uses free translation providers with local cache</small>
+        </span>
+        <input type="checkbox" id="opt-auto-reviews">
+      </label>
+
+      <label class="toggle-row">
+        <span>
+          <strong>Show "Original Hebrew" toggle</strong>
+          <small>Lets you switch any translated review back to Hebrew</small>
+        </span>
+        <input type="checkbox" id="opt-show-original">
+      </label>
+    </section>
+
+    <section class="card status-card">
+      <div class="stat-row">
+        <span>Bundled Semesters</span>
+        <strong id="stat-semesters">—</strong>
+      </div>
+      <div class="stat-row">
+        <span>Active Tab Semester</span>
+        <strong id="stat-active">—</strong>
+      </div>
+    </section>
+
+    <footer class="actions">
+      <button type="button" id="btn-reload" class="btn btn-primary">Reload CheeseFork Tab</button>
+      <a href="https://github.com/Chen017/cheesefork-english" target="_blank" rel="noopener" class="btn btn-secondary">GitHub Repo</a>
+    </footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
