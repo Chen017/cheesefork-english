@@ -93,5 +93,43 @@
         "script"
       ]
     }
+  },
+  {
+    "id": 6,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/vendor/bootstrap-4.5.3.min.css"
+      }
+    },
+    "condition": {
+      "urlFilter": "https://cdn.rtlcss.com/bootstrap/v4.5.3/css/bootstrap.min.css",
+      "initiatorDomains": [
+        "scans.cheesefork.cf"
+      ],
+      "resourceTypes": [
+        "stylesheet"
+      ]
+    }
+  },
+  {
+    "id": 7,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/vendor/select2-en-shim.js"
+      }
+    },
+    "condition": {
+      "urlFilter": "https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.8/js/i18n/he.js",
+      "initiatorDomains": [
+        "scans.cheesefork.cf"
+      ],
+      "resourceTypes": [
+        "script"
+      ]
+    }
   }
 ]

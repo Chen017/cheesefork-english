@@ -202,3 +202,60 @@ html.cf-en-active .course-metadata-diff-container {
     color: #1e40af;
     vertical-align: middle;
 }
+
+/* ============================================================================
+ * scans.cheesefork.cf LTR overrides (undo non-dir-scoped RTL rules in technion-scans.css)
+ * ============================================================================ */
+
+html.cf-en-active div.dataTables_wrapper div.dataTables_filter {
+    text-align: right;
+}
+
+@media screen and (max-width: 767px) {
+    html.cf-en-active div.dataTables_wrapper div.dataTables_filter {
+        text-align: center;
+    }
+}
+
+html.cf-en-active div.dataTables_wrapper div.dataTables_filter input {
+    margin-left: 0.5em;
+    margin-right: 0;
+}
+
+html.cf-en-active table.table-bordered.dataTable th,
+html.cf-en-active table.table-bordered.dataTable td {
+    border-left-width: 0;
+    border-right-width: 1px;
+    text-align: left;
+}
+
+html.cf-en-active table.table-bordered.dataTable th:first-child,
+html.cf-en-active table.table-bordered.dataTable td:first-child {
+    border-left-width: 1px;
+}
+
+html.cf-en-active table.table-bordered.dataTable th:last-child,
+html.cf-en-active table.table-bordered.dataTable td:last-child {
+    border-right-width: 0;
+}
+
+html.cf-en-active .bootstrap-dialog .bootstrap-dialog-close-button {
+    float: right;
+}
+
+html.cf-en-active .bootstrap-dialog .bootstrap-dialog-footer-buttons .btn {
+    margin-right: 0;
+    margin-left: 0.5rem;
+}
+
+html.cf-en-active .yadcf-filter {
+    padding-left: 0;
+    padding-right: 14px;
+}
+
+html.cf-en-active #scans-course-select .ui-virtual-select--search-input,
+html.cf-en-active #scans-course-select .ui-virtual-select--item {
+    text-align: left;
+    direction: ltr;
+}
+

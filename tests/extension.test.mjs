@@ -49,15 +49,21 @@ const I18n = i18nCtx.CheeseForkI18n;
 const bgCtx = loadExtensionScript('extension/background.js');
 const Bg = bgCtx.CheeseForkBg;
 
+const scansCtx = loadExtensionScript('extension/src/scans-localizer.js');
+const ScansLocalizer = scansCtx.CheeseForkScansLocalizer;
+
 test('dist/ manifest.json, DNR rules, vendor assets, and icons are complete and valid MV3', () => {
     const manifestPath = path.join(DIST, 'manifest.json');
     assert.ok(fs.existsSync(manifestPath), 'dist/manifest.json must exist');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     assert.equal(manifest.manifest_version, 3);
+    assert.ok(manifest.host_permissions.includes('https://scans.cheesefork.cf/*'));
+    assert.ok(manifest.content_scripts.every((cs) => cs.matches.includes('https://scans.cheesefork.cf/*')));
+    assert.ok(manifest.web_accessible_resources[0].matches.includes('https://scans.cheesefork.cf/*'));
 
     const rulesPath = path.join(DIST, 'rules/dnr_rules.json');
     const rules = JSON.parse(fs.readFileSync(rulesPath, 'utf8'));
-    assert.ok(rules.length >= 5);
+    assert.ok(rules.length >= 7);
     for (const r of rules) {
         if (r.action?.redirect?.extensionPath) {
             const p = path.join(DIST, r.action.redirect.extensionPath.replace(/^\//, ''));
@@ -66,7 +72,9 @@ test('dist/ manifest.json, DNR rules, vendor assets, and icons are complete and 
     }
 
     assert.ok(fs.existsSync(path.join(DIST, 'vendor/bootstrap-4.0.0.min.css')));
+    assert.ok(fs.existsSync(path.join(DIST, 'vendor/bootstrap-4.5.3.min.css')));
     assert.ok(fs.existsSync(path.join(DIST, 'vendor/fc-locale-en-shim.js')));
+    assert.ok(fs.existsSync(path.join(DIST, 'vendor/select2-en-shim.js')));
     assert.ok(fs.existsSync(path.join(DIST, 'icons/icon128.png')));
 });
 
@@ -111,7 +119,14 @@ test('i18n-ui translates all major static and parameterized Hebrew UI strings', 
         ['- idk, 29 באוגוסט 2026', '- idk, 29 August 2026'],
         ["מבחן מועד א': 74", 'Exam Moed A: 74'],
         ["סופי מועד ב': 66", 'Final Moed B: 66'],
-        ['סופי: 87', 'Final: 87']
+        ['סופי: 87', 'Final: 87'],
+        ['הטכניון - מאגר סריקות', 'Technion - Exam Scans Archive'],
+        ["01040066 - Algebra A - מאגר סריקות", '01040066 - Algebra A - Exam Scans Archive'],
+        ['1 עד 10 מתוך 25 רשומות', 'Showing 1 to 10 of 25 entries'],
+        ["מועד א'", 'Moed A'],
+        ['בוחן אמצע', 'Midterm'],
+        ['מרצה אחראי', 'Lecturer'],
+        ['מתרגל אחראי', 'Head TA']
     ];
 
     for (const [heb, expected] of samples) {
@@ -371,4 +386,49 @@ test('background translator falls back across free providers when primary fails'
     assert.equal(res.translations[0], 'Great lecturer and fair exam.');
     assert.equal(res.provider, 'mymemory');
     assert.equal(calls.length, 3);
+});
+
+test('ScansLocalizer translates names_new.json, DataTables config, yadcf filters, and preserves select values', () => {
+    const namesPayload = {
+        '01040066': "אלגברה א'",
+        '234124': 'מבוא לתכנות מערכות'
+    };
+    const localizerStub = {
+        commonDict: {
+            courseNames: {
+                '01040066': 'Algebra A',
+                '02340124': 'Introduction to Systems Programming'
+            }
+        }
+    };
+
+    ScansLocalizer.localizeCourseNamesPayload(namesPayload, localizerStub);
+    assert.equal(namesPayload['01040066'], 'Algebra A');
+    assert.equal(namesPayload['234124'], 'Introduction to Systems Programming');
+
+    const dtConfig = {};
+    ScansLocalizer.patchDataTablesConfig(dtConfig, () => {});
+    assert.equal(dtConfig.language.search, 'Search:');
+    assert.equal(dtConfig.language.paginate.next, 'Next');
+
+    const yadcfCols = [
+        { column_number: 3, filter_default_label: 'סמסטר' },
+        { column_number: 4, filter_default_label: 'מועד' },
+        { column_number: 5, filter_default_label: 'מרצה אחראי' }
+    ];
+    ScansLocalizer.patchYadcfColumns(yadcfCols, I18n);
+    assert.equal(yadcfCols[0].filter_default_label, 'Semester');
+    assert.equal(yadcfCols[1].filter_default_label, 'Term');
+    assert.equal(yadcfCols[2].filter_default_label, 'Lecturer');
+
+    // Verify option value attribute is preserved before translating textContent
+    const optAttrs = {};
+    const optStub = {
+        textContent: "מועד א'",
+        hasAttribute: (k) => k in optAttrs,
+        setAttribute: (k, v) => { optAttrs[k] = v; }
+    };
+    ScansLocalizer.translateSelectOptionsPreserveValue({ options: [optStub] }, I18n.translatePhrase);
+    assert.equal(optStub.textContent, 'Moed A');
+    assert.equal(optAttrs.value, "מועד א'");
 });

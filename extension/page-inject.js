@@ -24,6 +24,8 @@
     var I18n = window.CheeseForkI18n;
     var LocalizerMod = window.CheeseForkLocalizer;
     var ReviewTrans = window.CheeseForkReviewTranslator;
+    var ScansLocalizer = window.CheeseForkScansLocalizer;
+    var isScansSite = typeof location !== 'undefined' && location.hostname === 'scans.cheesefork.cf';
     if (!I18n || !LocalizerMod || !ReviewTrans) {
         return;
     }
@@ -285,7 +287,7 @@
             return origGet.apply($, arguments);
         };
 
-        // Intercept $.getJSON for technion-histograms to translate staff names in dropdown & table
+        // Intercept $.getJSON for technion-histograms & scans.cheesefork.cf course names
         var origGetJSON = $.getJSON;
         $.getJSON = function (url) {
             var jqxhr = origGetJSON.apply($, arguments);
@@ -307,6 +309,11 @@
                         });
                     }
                     return data;
+                });
+            }
+            if (isScansSite && ScansLocalizer && typeof url === 'string' && url.indexOf('technion-course-names/names') !== -1 && jqxhr && typeof jqxhr.then === 'function') {
+                return jqxhr.then(function (data) {
+                    return ScansLocalizer.localizeCourseNamesPayload(data, localizer);
                 });
             }
             return jqxhr;
@@ -436,6 +443,37 @@
             };
         });
 
+        if (isScansSite && ScansLocalizer) {
+            var refreshScansDom = function () {
+                if (document.body) {
+                    ScansLocalizer.localizeRenderedScansDom(document.body, localizer, I18n, ReviewTrans);
+                }
+            };
+            ['DataTable', 'dataTable'].forEach(function (dtName) {
+                hookFnPlugin(dtName, function (origDT) {
+                    return function (config) {
+                        if (config && typeof config === 'object') {
+                            ScansLocalizer.patchDataTablesConfig(config, refreshScansDom);
+                        }
+                        return origDT.apply(this, arguments);
+                    };
+                });
+            });
+            hookFnPlugin('select2', function (origS2) {
+                return function () {
+                    var res = origS2.apply(this, arguments);
+                    setTimeout(refreshScansDom, 0);
+                    if (this && typeof this.on === 'function' && !this.data('cfEnS2Bound')) {
+                        this.data('cfEnS2Bound', true);
+                        this.on('select2:open change', function () {
+                            setTimeout(refreshScansDom, 0);
+                        });
+                    }
+                    return res;
+                };
+            });
+        }
+
         return $;
     }
 
@@ -454,6 +492,27 @@
 
     hookGlobal('jQuery', wrapJQuery);
     hookGlobal('$', wrapJQuery);
+
+    if (isScansSite && ScansLocalizer) {
+        hookGlobal('yadcf', function (yadcfObj) {
+            if (!yadcfObj || yadcfObj.__cfEnWrapped || typeof yadcfObj.init !== 'function') {
+                return yadcfObj;
+            }
+            yadcfObj.__cfEnWrapped = true;
+            var origInit = yadcfObj.init;
+            yadcfObj.init = function (table, columns) {
+                ScansLocalizer.patchYadcfColumns(columns, I18n);
+                var res = origInit.apply(this, arguments);
+                setTimeout(function () {
+                    if (document.body) {
+                        ScansLocalizer.localizeRenderedScansDom(document.body, localizer, I18n, ReviewTrans);
+                    }
+                }, 0);
+                return res;
+            };
+            return yadcfObj;
+        });
+    }
 
     // 5. Hook BootstrapDialog
     hookGlobal('BootstrapDialog', function (BD) {
@@ -687,8 +746,14 @@
         }
         I18n.translateSubtree(node, combinedExtraDict);
         rewriteExternalLinks(node);
+        if (document.title && I18n.hasHebrew(document.title)) {
+            document.title = I18n.translatePhrase(document.title);
+        }
 
         if (node.nodeType === 1) {
+            if (isScansSite && ScansLocalizer) {
+                ScansLocalizer.localizeRenderedScansDom(node, localizer, I18n, ReviewTrans);
+            }
             translateHistogramStaffNames(node);
 
             // Handle student feedback carousels

@@ -228,7 +228,47 @@
         'הגרף השבועי': 'Weekly Graph',
         'אל תציג את ההודעה פעם בשבוע': "Don't show this weekly reminder",
         'סריקות לקראת המבחנים': 'Exam Scans for Finals',
-        'מעבר למערכת הסריקות': 'Go to Exam Scans'
+        'מעבר למערכת הסריקות': 'Go to Exam Scans',
+
+        // scans.cheesefork.cf (Technion Exam Scans Archive)
+        'הטכניון - מאגר סריקות': 'Technion - Exam Scans Archive',
+        'לשליחת סריקה חדשה': 'To upload a new scan,',
+        'לחצו כאן': 'click here',
+        'ניתן לגשת ל-Google Drive': 'You can access Google Drive',
+        'כאן': 'here',
+        'בחרו קורס': 'Select a course',
+        'הצג': 'View',
+        'הסריקה': 'Scan',
+        'קורס': 'Course',
+        'ציון': 'Grade',
+        'מועד': 'Term',
+        'מרצה אחראי': 'Lecturer',
+        'מתרגל אחראי': 'Head TA',
+        'פעולות': 'Actions',
+        'הצג הכל': 'Show all',
+        'הוסף הערה': 'Add Comment',
+        'עדכן פרטים': 'Update Details',
+        'עדכן': 'Update',
+        'שליחת סריקה חדשה': 'Upload New Scan',
+        'הוסף הערה כאן...': 'Add a comment here...',
+        'ניתן לכתוב הערות בעברית או באנגלית בלבד': 'Comments may only be written in Hebrew or English',
+        'מספר קורס': 'Course Number',
+        'יש להכניס ציון חוקי': 'Please enter a valid grade',
+        'לחצו לבחירת מועד...': 'Click to select a term...',
+        'יש לבחור מועד': 'Please select a term',
+        "מועד א'": 'Moed A',
+        "מועד ב'": 'Moed B',
+        "מועד ג'": 'Moed C',
+        'בוחן אמצע': 'Midterm',
+        'לא נמצאו תוצאות': 'No results found',
+        'לא נמצאו רשומות מתאימות': 'No matching records found',
+        'מעבד...': 'Processing...',
+        'חפש:': 'Search:',
+        'ראשון': 'First',
+        'אחרון': 'Last',
+        'פריטים': 'entries',
+        'אתר זה איננו קשור לטכניון - מכון טכנולוגי לישראל, ואין לראות בטכניון או מי מטעמו כאחראי לעיצובו של האתר ולתכניו.':
+            'This site is not affiliated with the Technion – Israel Institute of Technology, and the Technion bears no responsibility for its design or content.'
     };
 
     // Multi-word / HTML-containing dialog & promo templates
@@ -327,6 +367,14 @@
         [/^קורסים - (.+)$/, 'Courses - $1'],
         [/^סגל - (.+)$/, 'Staff - $1'],
         [/^חדרים - (.+)$/, 'Rooms - $1'],
+
+        // scans.cheesefork.cf dynamic titles & DataTables status
+        [/^(\d{6,8})\s*-\s*(.+?)\s*-\s*מאגר סריקות$/, '$1 - $2 - Exam Scans Archive'],
+        [/^(\d{6,8})\s*-\s*מאגר סריקות$/, '$1 - Exam Scans Archive'],
+        [/^(\d+) עד (\d+) מתוך (\d+) רשומות(?:\s*\(מסונן מסך (\d+) רשומות\))?$/, function (_, s, e, t, max) {
+            return 'Showing ' + s + ' to ' + e + ' of ' + t + ' entries' + (max ? ' (filtered from ' + max + ' total entries)' : '');
+        }],
+        [/^\(מסונן מסך (\d+) רשומות\)$/, '(filtered from $1 total entries)'],
         [/^יום ([א-ו]|ראשון|שני|שלישי|רביעי|חמישי|שישי)(?:\s+(.*))?$/, function (_, d, rest) {
             var dayMap = {
                 'ראשון': 'Sunday', 'שני': 'Monday', 'שלישי': 'Tuesday',

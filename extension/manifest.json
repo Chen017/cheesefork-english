@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "CheeseFork English",
-  "version": "1.0.0",
-  "description": "Full English & LTR localization for CheeseFork (cheesefork.cf) using official Technion SAP course data and free student review translation.",
+  "version": "1.1.0",
+  "description": "Full English & LTR localization for CheeseFork (cheesefork.cf) and Technion Exam Scans (scans.cheesefork.cf).",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -24,6 +24,9 @@
   ],
   "host_permissions": [
     "https://cheesefork.cf/*",
+    "https://scans.cheesefork.cf/*",
+    "https://cdn.rtlcss.com/*",
+    "https://cdnjs.cloudflare.com/*",
     "https://www.gstatic.com/*",
     "https://translate.googleapis.com/*",
     "https://clients5.google.com/*",
@@ -45,7 +48,8 @@
   "content_scripts": [
     {
       "matches": [
-        "https://cheesefork.cf/*"
+        "https://cheesefork.cf/*",
+        "https://scans.cheesefork.cf/*"
       ],
       "js": [
         "content-bridge.js"
@@ -55,12 +59,14 @@
     },
     {
       "matches": [
-        "https://cheesefork.cf/*"
+        "https://cheesefork.cf/*",
+        "https://scans.cheesefork.cf/*"
       ],
       "js": [
         "src/i18n-ui.js",
         "src/course-localizer.js",
         "src/review-translator.js",
+        "src/scans-localizer.js",
         "page-inject.js"
       ],
       "css": [
@@ -78,7 +84,8 @@
         "styles/*"
       ],
       "matches": [
-        "https://cheesefork.cf/*"
+        "https://cheesefork.cf/*",
+        "https://scans.cheesefork.cf/*"
       ]
     }
   ]

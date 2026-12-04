@@ -1,6 +1,6 @@
 # CheeseFork English
 
-A Manifest V3 browser extension for **Chrome** and **Edge** that provides full English and Left-to-Right (LTR) localization for [CheeseFork](https://cheesefork.cf/) (`cheesefork.cf`), while preserving 100% of CheeseFork's native features (Google login sync, shared schedules, conflict detection, prerequisite filters, iCalendar export, grade histograms, and student reviews).
+A Manifest V3 browser extension for **Chrome** and **Edge** that provides full English and Left-to-Right (LTR) localization for both [CheeseFork](https://cheesefork.cf/) (`cheesefork.cf`) and [Technion Exam Scans](https://scans.cheesefork.cf/) (`scans.cheesefork.cf`), while preserving 100% of native features (Google login sync, shared schedules, conflict detection, prerequisite filters, iCalendar export, grade histograms, student reviews, and exam scans upload/editing).
 
 ## Features
 
