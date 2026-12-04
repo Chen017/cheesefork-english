@@ -242,7 +242,7 @@
 
     // 4. Hook jQuery plugins & AJAX (Selectize, FullCalendar, $.get, $.getJSON)
     function wrapJQuery($) {
-        if (!$ || $.__cfEnWrapped) {
+        if (!$ || !$.fn || $.__cfEnWrapped) {
             return $;
         }
         $.__cfEnWrapped = true;
@@ -451,26 +451,37 @@
             };
             ['DataTable', 'dataTable'].forEach(function (dtName) {
                 hookFnPlugin(dtName, function (origDT) {
-                    return function (config) {
-                        if (config && typeof config === 'object') {
-                            ScansLocalizer.patchDataTablesConfig(config, refreshScansDom);
+                    if (typeof origDT !== 'function') {
+                        return origDT;
+                    }
+                    return new Proxy(origDT, {
+                        apply: function (target, thisArg, args) {
+                            var cfg = args && args[0];
+                            if (cfg && typeof cfg === 'object' && !Array.isArray(cfg) && !cfg.nodeType) {
+                                ScansLocalizer.patchDataTablesConfig(cfg, refreshScansDom);
+                            }
+                            return Reflect.apply(target, thisArg, args);
                         }
-                        return origDT.apply(this, arguments);
-                    };
+                    });
                 });
             });
             hookFnPlugin('select2', function (origS2) {
-                return function () {
-                    var res = origS2.apply(this, arguments);
-                    setTimeout(refreshScansDom, 0);
-                    if (this && typeof this.on === 'function' && !this.data('cfEnS2Bound')) {
-                        this.data('cfEnS2Bound', true);
-                        this.on('select2:open change', function () {
-                            setTimeout(refreshScansDom, 0);
-                        });
+                if (typeof origS2 !== 'function') {
+                    return origS2;
+                }
+                return new Proxy(origS2, {
+                    apply: function (target, thisArg, args) {
+                        var res = Reflect.apply(target, thisArg, args);
+                        setTimeout(refreshScansDom, 0);
+                        if (thisArg && typeof thisArg.on === 'function' && !thisArg.data('cfEnS2Bound')) {
+                            thisArg.data('cfEnS2Bound', true);
+                            thisArg.on('select2:open change', function () {
+                                setTimeout(refreshScansDom, 0);
+                            });
+                        }
+                        return res;
                     }
-                    return res;
-                };
+                });
             });
         }
 
@@ -494,6 +505,38 @@
     hookGlobal('$', wrapJQuery);
 
     if (isScansSite && ScansLocalizer) {
+        if (typeof window.fetch === 'function' && !window.fetch.__cfEnWrapped) {
+            var origFetch = window.fetch;
+            window.fetch = function (input) {
+                var url = typeof input === 'string' ? input : (input && input.url) || '';
+                var promise = origFetch.apply(this, arguments);
+                if (url.indexOf('technion-course-names/names') !== -1) {
+                    return promise.then(function (resp) {
+                        if (resp && typeof resp.json === 'function') {
+                            var origJson = resp.json;
+                            var wrappedJson = function () {
+                                return origJson.call(resp).then(function (data) {
+                                    return ScansLocalizer.localizeCourseNamesPayload(data, localizer);
+                                });
+                            };
+                            try {
+                                Object.defineProperty(resp, 'json', {
+                                    configurable: true,
+                                    writable: true,
+                                    value: wrappedJson
+                                });
+                            } catch (e) {
+                                resp.json = wrappedJson;
+                            }
+                        }
+                        return resp;
+                    });
+                }
+                return promise;
+            };
+            window.fetch.__cfEnWrapped = true;
+        }
+
         hookGlobal('yadcf', function (yadcfObj) {
             if (!yadcfObj || yadcfObj.__cfEnWrapped || typeof yadcfObj.init !== 'function') {
                 return yadcfObj;

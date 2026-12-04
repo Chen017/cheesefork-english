@@ -432,3 +432,88 @@ test('ScansLocalizer translates names_new.json, DataTables config, yadcf filters
     assert.equal(optStub.textContent, 'Moed A');
     assert.equal(optAttrs.value, "מועד א'");
 });
+
+test('scans.cheesefork.cf page-inject preserves jQuery plugin static properties via Proxy and intercepts fetch', async () => {
+    const mockDoc = {
+        documentElement: {
+            lang: 'he',
+            dir: 'rtl',
+            classList: {
+                _set: new Set(),
+                contains(c) { return this._set.has(c); },
+                add(c) { this._set.add(c); }
+            },
+            dataset: { cfEnEnabled: '1' }
+        },
+        readyState: 'loading',
+        addEventListener: () => {}
+    };
+    const noopObserver = class {
+        observe() {}
+    };
+    const mockFetch = async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ '02340124': 'מבוא לתכנות מערכות' })
+    });
+
+    const ctx = loadExtensionScript('extension/src/i18n-ui.js', {
+        document: mockDoc,
+        MutationObserver: noopObserver,
+        location: { hostname: 'scans.cheesefork.cf', pathname: '/' },
+        fetch: mockFetch,
+        Proxy,
+        Reflect
+    });
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'extension/src/course-localizer.js'), 'utf8'), ctx);
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'extension/src/review-translator.js'), 'utf8'), ctx);
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'extension/src/scans-localizer.js'), 'utf8'), ctx);
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'extension/page-inject.js'), 'utf8'), ctx);
+
+    ctx.__cfEnLocalizer.commonDict.courseNames = { '02340124': 'Introduction to Systems Programming' };
+
+    // Simulate jQuery + DataTables + Bootstrap4 DataTables + Select2 assigning static properties AFTER hooking
+    const capturedConfig = vm.runInNewContext(`
+        var captured = null;
+        var jq = function () {
+            return {
+                DataTable: jq.fn.DataTable,
+                select2: jq.fn.select2,
+                data: function () { return false; },
+                on: function () {}
+            };
+        };
+        jq.fn = jq.prototype;
+        window.jQuery = window.$ = jq;
+
+        var dtFn = function (cfg) { captured = cfg; return { rows: { add: () => ({ draw: () => {} }) } }; };
+        dtFn.ext = { classes: {} };
+        dtFn.Api = function () {};
+        jQuery.fn.dataTable = dtFn;
+        jQuery.fn.DataTable = dtFn;
+
+        // Post-hook mutation like dataTables.bootstrap4.js does:
+        jQuery.fn.dataTable.ext.classes.sPageButton = 'paginate_button page-item';
+
+        var s2Fn = function () { return this; };
+        s2Fn.amd = { define: function (name) { return name; } };
+        jQuery.fn.select2 = s2Fn;
+
+        jQuery('#scans-table').DataTable({ language: { search: 'חפש:' } });
+        ({
+            captured: captured,
+            sPageButton: jQuery.fn.dataTable.ext.classes.sPageButton,
+            hasApi: typeof jQuery.fn.DataTable.Api === 'function',
+            amdDefined: jQuery.fn.select2.amd.define('select2/i18n/he')
+        });
+    `, ctx);
+
+    assert.equal(capturedConfig.captured.language.search, 'Search:');
+    assert.equal(capturedConfig.sPageButton, 'paginate_button page-item');
+    assert.equal(capturedConfig.hasApi, true);
+    assert.equal(capturedConfig.amdDefined, 'select2/i18n/he');
+
+    const resp = await ctx.fetch('https://michael-maltsev.github.io/technion-course-names/names_new.json');
+    const names = await resp.json();
+    assert.equal(names['02340124'], 'Introduction to Systems Programming');
+});
