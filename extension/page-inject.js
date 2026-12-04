@@ -140,15 +140,16 @@
         return val;
     });
 
-    // 3. Hook CourseManager constructor & prototype cleanly (immune to function hoisting overwrite)
-    function patchCourseManagerPrototype(CM) {
-        if (!CM || !CM.prototype) {
+    // 3. Patch CourseManager.prototype safely even when top-level `function CourseManager`
+    // replaces window.CourseManager via V8 CreateGlobalFunctionBinding.
+    function patchPrototypeObj(proto) {
+        if (!proto) {
             return;
         }
 
-        if (typeof CM.prototype.getTitle === 'function' && !CM.prototype.getTitle.__cfEnMethod) {
-            var origGetTitle = CM.prototype.getTitle;
-            CM.prototype.getTitle = function (course) {
+        if (typeof proto.getTitle === 'function' && !proto.getTitle.__cfEnMethod) {
+            var origGetTitle = proto.getTitle;
+            proto.getTitle = function (course) {
                 ensureSemesterDataLoaded();
                 var general = this.coursesHashmap && this.coursesHashmap[course] && this.coursesHashmap[course].general;
                 if (general) {
@@ -156,51 +157,86 @@
                 }
                 return origGetTitle.call(this, course);
             };
-            CM.prototype.getTitle.__cfEnMethod = true;
+            proto.getTitle.__cfEnMethod = true;
         }
 
-        if (typeof CM.prototype.getDescription === 'function' && !CM.prototype.getDescription.__cfEnMethod) {
-            CM.prototype.getDescription = function (course, options) {
+        if (typeof proto.getDescription === 'function' && !proto.getDescription.__cfEnMethod) {
+            proto.getDescription = function (course, options) {
                 ensureSemesterDataLoaded();
                 return localizer.buildEnglishDescription(this, course, options);
             };
-            CM.prototype.getDescription.__cfEnMethod = true;
+            proto.getDescription.__cfEnMethod = true;
         }
 
-        if (typeof CM.prototype.getLessonType === 'function' && !CM.prototype.getLessonType.__cfEnMethod) {
-            var origGetLessonType = CM.prototype.getLessonType;
-            CM.prototype.getLessonType = function (lesson) {
+        if (typeof proto.getLessonType === 'function' && !proto.getLessonType.__cfEnMethod) {
+            var origGetLessonType = proto.getLessonType;
+            proto.getLessonType = function (lesson) {
                 var raw = origGetLessonType.call(this, lesson);
                 return localizer.getEnglishLessonType(raw);
             };
-            CM.prototype.getLessonType.__cfEnMethod = true;
+            proto.getLessonType.__cfEnMethod = true;
         }
 
-        if (typeof CM.prototype.getLessonTypeAndNumber === 'function' && !CM.prototype.getLessonTypeAndNumber.__cfEnMethod) {
-            CM.prototype.getLessonTypeAndNumber = function (lesson) {
+        if (typeof proto.getLessonTypeAndNumber === 'function' && !proto.getLessonTypeAndNumber.__cfEnMethod) {
+            proto.getLessonTypeAndNumber = function (lesson) {
                 if (lesson['סוג'] === 'sadna') {
                     return 'Workshop';
                 }
                 return localizer.getEnglishLessonType(lesson['סוג']) + ' ' + lesson['מס.'];
             };
-            CM.prototype.getLessonTypeAndNumber.__cfEnMethod = true;
+            proto.getLessonTypeAndNumber.__cfEnMethod = true;
         }
     }
 
-    hookGlobal('CourseManager', function (CM) {
-        if (typeof CM !== 'function' || CM.__cfEnCtorWrapped) {
-            return CM;
+    function ensureCourseManagerPatched(maybeInstance) {
+        if (typeof window.CourseManager === 'function' && window.CourseManager.prototype) {
+            patchPrototypeObj(window.CourseManager.prototype);
         }
-
-        function WrappedCourseManager() {
-            patchCourseManagerPrototype(CM);
-            return CM.apply(this, arguments);
+        if (maybeInstance && typeof maybeInstance === 'object') {
+            patchPrototypeObj(Object.getPrototypeOf(maybeInstance));
         }
-        WrappedCourseManager.prototype = CM.prototype;
-        WrappedCourseManager.__cfEnCtorWrapped = true;
+    }
 
-        return WrappedCourseManager;
-    });
+    function wrapVarConstructor(globalName) {
+        hookGlobal(globalName, function (Ctor) {
+            if (typeof Ctor !== 'function' || Ctor.__cfEnCtorHooked) {
+                return Ctor;
+            }
+            var Wrapped = function (arg0, options) {
+                ensureCourseManagerPatched(options && options.courseManager);
+                return Ctor.apply(this, arguments);
+            };
+            Wrapped.prototype = Ctor.prototype;
+            Object.keys(Ctor).forEach(function (k) {
+                Wrapped[k] = Ctor[k];
+            });
+            Wrapped.__cfEnCtorHooked = true;
+            return Wrapped;
+        });
+    }
+
+    ['ColorHash', 'CourseSelect', 'CourseButtonList', 'CourseExamInfo', 'CourseCalendar'].forEach(wrapVarConstructor);
+
+    window.__cfEnDebug = function () {
+        var proto = typeof window.CourseManager === 'function' ? window.CourseManager.prototype : null;
+        return {
+            enabled: isExtensionEnabled(),
+            currentSemester: window.currentSemester || null,
+            loadedSemester: localizer.loadedSemester || null,
+            coursesCount: Object.keys(localizer.semesterCourses || {}).length,
+            cmPatched: {
+                getTitle: Boolean(proto && proto.getTitle && proto.getTitle.__cfEnMethod),
+                getDescription: Boolean(proto && proto.getDescription && proto.getDescription.__cfEnMethod),
+                getLessonType: Boolean(proto && proto.getLessonType && proto.getLessonType.__cfEnMethod),
+                getLessonTypeAndNumber: Boolean(proto && proto.getLessonTypeAndNumber && proto.getLessonTypeAndNumber.__cfEnMethod)
+            },
+            commonDictStats: {
+                faculties: Object.keys((localizer.commonDict && localizer.commonDict.faculties) || {}).length,
+                staff: Object.keys((localizer.commonDict && localizer.commonDict.staff) || {}).length,
+                courseNames: Object.keys((localizer.commonDict && localizer.commonDict.courseNames) || {}).length
+            }
+        };
+    };
 
     // 4. Hook jQuery plugins & AJAX (Selectize, FullCalendar, $.get, $.getJSON)
     function wrapJQuery($) {
@@ -302,6 +338,7 @@
 
         hookFnPlugin('selectize', function (origSelectize) {
             return function (config) {
+                ensureCourseManagerPatched();
                 var el = this && this[0];
                 if (el && el.id === 'filter-faculty') {
                     this.find('option').each(function () {
@@ -691,6 +728,7 @@
         if (!document.body) {
             return;
         }
+        ensureCourseManagerPatched();
         translateDomRoot(document.body);
         if (document.title && I18n.hasHebrew(document.title)) {
             document.title = I18n.translatePhrase(document.title);

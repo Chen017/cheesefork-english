@@ -143,7 +143,7 @@
                     delete pendingRequests[requestId];
                     resolve({ ok: false, translations: texts.slice(), provider: 'timeout' });
                 }
-            }, 22000);
+            }, 30000);
 
             pendingRequests[requestId] = function (payload) {
                 clearTimeout(timer);

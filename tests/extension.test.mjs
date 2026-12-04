@@ -230,7 +230,7 @@ test('CourseLocalizer localizes display strings without mutating raw Hebrew cour
     assert.equal(rawCourse.schedule[0]['יום'], 'ראשון');
 });
 
-test('CourseManager hook survives JS function hoisting prototype assignments', () => {
+test('CourseManager hook survives real top-level function CourseManager CreateGlobalFunctionBinding', () => {
     const mockDoc = {
         documentElement: {
             lang: 'he',
@@ -271,29 +271,49 @@ test('CourseManager hook survives JS function hoisting prototype assignments', (
     ctx.__cfEnLocalizer.loadedSemester = '202601';
     ctx.currentSemester = '202601';
 
-    // Simulate course-manager.js: hoisted function CourseManager + later prototype assignments
+    // Simulate real browser scripts:
+    // 1) course-manager.js uses top-level `'use strict'; function CourseManager` (V8 CreateGlobalFunctionBinding)
     vm.runInNewContext(`
-        var OrigCM = function CourseManager(allCourses) {
+        'use strict';
+        function CourseManager(allCourses) {
             this.coursesHashmap = {};
             allCourses.forEach((c) => { this.coursesHashmap[c.general['מספר מקצוע']] = c; });
-        };
-        window.CourseManager = OrigCM;
-        OrigCM.prototype.isComputerScienceCourse = () => false;
-        OrigCM.prototype.toOldCourseNumber = (c) => c;
-        OrigCM.prototype.getGeneralInfo = function (c) { return this.coursesHashmap[c].general; };
-        OrigCM.prototype.getTitle = function (c) {
+        }
+        CourseManager.prototype.isComputerScienceCourse = () => false;
+        CourseManager.prototype.toOldCourseNumber = (c) => c;
+        CourseManager.prototype.getGeneralInfo = function (c) { return this.coursesHashmap[c].general; };
+        CourseManager.prototype.getTitle = function (c) {
             return this.coursesHashmap[c].general['מספר מקצוע'] + ' - ' + this.coursesHashmap[c].general['שם מקצוע'];
         };
-        OrigCM.prototype.getDescription = function () { return 'HEBREW_ORIG'; };
+        CourseManager.prototype.getDescription = function () { return 'HEBREW_ORIG'; };
     `, ctx);
 
-    const instance = vm.runInNewContext(`new window.CourseManager([{
-        general: { 'מספר מקצוע': '01040168', 'שם מקצוע': 'אלגברה ב' },
-        schedule: []
-    }])`, ctx);
+    // 2) course-button-list.js uses `var CourseButtonList = (function () { ... })();`
+    vm.runInNewContext(`
+        var CourseButtonList = (function () {
+            function CourseButtonList(_el, opts) {
+                this.title = opts.courseManager.getTitle('01040168');
+                this.desc = opts.courseManager.getDescription('01040168', { html: true });
+            }
+            return CourseButtonList;
+        })();
+    `, ctx);
 
-    assert.equal(instance.getTitle('01040168'), '01040168 - Algebra B');
-    assert.ok(instance.getDescription('01040168', { html: true }).includes('Determinants and eigenvalues.'));
+    // 3) cheesefork.js instantiates CourseManager and CourseButtonList
+    const result = vm.runInNewContext(`
+        var cm = new CourseManager([{
+            general: { 'מספר מקצוע': '01040168', 'שם מקצוע': 'אלגברה ב' },
+            schedule: []
+        }]);
+        var list = new CourseButtonList(null, { courseManager: cm });
+        ({ list: list, dbg: window.__cfEnDebug() });
+    `, ctx);
+
+    assert.equal(result.list.title, '01040168 - Algebra B');
+    assert.ok(result.list.desc.includes('Determinants and eigenvalues.'));
+    assert.ok(!/[\u0590-\u05FF]/.test(result.list.desc));
+    assert.equal(result.dbg.cmPatched.getTitle, true);
+    assert.equal(result.dbg.cmPatched.getDescription, true);
 });
 
 test('background translator fast-fails timed-out provider and falls back cleanly', async () => {

@@ -9,6 +9,7 @@
 
     var memoryCache = new Map();
     var inflightMap = new Map();
+    var preferredProviderName = null;
 
     var REMOTE_DATA_BASE = 'https://raw.githubusercontent.com/Chen017/cheesefork-english/main/extension/data/';
 
@@ -17,7 +18,7 @@
     }
 
     async function fetchWithTimeout(url, fetchFn, timeoutMs) {
-        var ms = typeof timeoutMs === 'number' ? timeoutMs : 6500;
+        var ms = typeof timeoutMs === 'number' ? timeoutMs : 4500;
         var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
         var timerId;
         var raceTimerId;
@@ -165,11 +166,23 @@
                 { name: 'google-clients5', fn: translateViaGoogleClients5 },
                 { name: 'mymemory', fn: translateViaMyMemory }
             ];
+            if (preferredProviderName) {
+                providers.sort(function (a, b) {
+                    if (a.name === preferredProviderName) {
+                        return -1;
+                    }
+                    if (b.name === preferredProviderName) {
+                        return 1;
+                    }
+                    return 0;
+                });
+            }
 
             for (var i = 0; i < providers.length; i++) {
                 try {
                     var translated = await providers[i].fn(clean, fetchFn, timeoutMs);
                     memoryCache.set(clean, translated);
+                    preferredProviderName = providers[i].name;
                     return { text: translated, provider: providers[i].name };
                 } catch (err) {
                     // Continue to next free provider in fallback chain
@@ -319,7 +332,10 @@
         translateSingleWithFallback: translateSingleWithFallback,
         translateBatch: translateBatch,
         splitIntoChunks: splitIntoChunks,
-        clearMemoryCache: function () { memoryCache.clear(); }
+        clearMemoryCache: function () {
+            memoryCache.clear();
+            preferredProviderName = null;
+        }
     };
 
     if (typeof module !== 'undefined' && module.exports) {
