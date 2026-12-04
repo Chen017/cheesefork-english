@@ -8,6 +8,16 @@
     var pendingRequests = {};
     var reqSeq = 1;
 
+    var FEEDBACK_TEMPLATE_LABELS = [
+        ['שם המרצה:', 'Lecturer:'],
+        ['חוות דעת - הרצאות:', 'Lectures Review:'],
+        ['שם המתרגל/ת:', 'TA:'],
+        ['חוות דעת - תרגולים:', 'Tutorials Review:'],
+        ['שעורי הבית:', 'Homework:'],
+        ['המבחן:', 'Exam:'],
+        ['השורה התחתונה:', 'Bottom Line:']
+    ];
+
     function openDb() {
         if (dbPromise) {
             return dbPromise;
@@ -38,7 +48,6 @@
     }
 
     function hashString(str) {
-        // Fast, deterministic FNV-1a 64-bit style hex key (no async crypto needed)
         var h1 = 0x811c9dc5;
         var h2 = 0x811c9dc5;
         for (var i = 0; i < str.length; i++) {
@@ -134,7 +143,7 @@
                     delete pendingRequests[requestId];
                     resolve({ ok: false, translations: texts.slice(), provider: 'timeout' });
                 }
-            }, 25000);
+            }, 22000);
 
             pendingRequests[requestId] = function (payload) {
                 clearTimeout(timer);
@@ -163,6 +172,15 @@
         });
     }
 
+    function isMostlyHebrew(text) {
+        if (!text) {
+            return false;
+        }
+        var hebMatches = text.match(/[\u0590-\u05FF]/g) || [];
+        var latinMatches = text.match(/[A-Za-z]/g) || [];
+        return hebMatches.length > 0 && hebMatches.length >= latinMatches.length;
+    }
+
     async function translateStringsWithCache(strings) {
         var unique = [];
         var keyByText = {};
@@ -178,7 +196,7 @@
         });
 
         if (!unique.length) {
-            return { map: {}, provider: 'none' };
+            return { map: {}, provider: 'none', ok: true };
         }
 
         var keys = unique.map(function (t) { return keyByText[t]; });
@@ -196,21 +214,26 @@
         });
 
         var provider = 'cache';
+        var ok = true;
         if (missingTexts.length > 0) {
             var res = await requestBridgeTranslation(missingTexts);
-            provider = res.provider || 'free-api';
+            provider = res.provider || 'fallback-original';
+            ok = Boolean(res.ok) && provider !== 'fallback-original' && provider !== 'timeout';
             var toStore = {};
             missingTexts.forEach(function (src, idx) {
                 var tr = (res.translations && res.translations[idx]) || src;
-                outMap[src] = tr;
-                if (tr !== src) {
+                if (tr !== src && !isMostlyHebrew(tr)) {
+                    outMap[src] = tr;
                     toStore[keyByText[src]] = tr;
+                } else {
+                    outMap[src] = src;
+                    ok = false;
                 }
             });
             await cacheSetMany(toStore);
         }
 
-        return { map: outMap, provider: provider };
+        return { map: outMap, provider: provider, ok: ok };
     }
 
     function isAutoReviewsEnabled() {
@@ -237,137 +260,257 @@
         }
     }
 
+    function preReplaceFeedbackLabels(text) {
+        var out = text;
+        FEEDBACK_TEMPLATE_LABELS.forEach(function (pair) {
+            if (out.indexOf(pair[0]) !== -1) {
+                out = out.split(pair[0]).join(pair[1]);
+            }
+        });
+        return out;
+    }
+
+    function extractReviewBodyText(contentEl) {
+        var parts = [];
+        var childNodes = contentEl.childNodes;
+        for (var i = 0; i < childNodes.length; i++) {
+            var node = childNodes[i];
+            if (node.nodeType === 1) {
+                if (node.classList.contains('course-ranks') || node.classList.contains('cf-en-review-bar')) {
+                    break;
+                }
+                if (node.tagName === 'BR') {
+                    parts.push('\n');
+                } else {
+                    parts.push(node.textContent || '');
+                }
+            } else if (node.nodeType === 3) {
+                parts.push(node.nodeValue || '');
+            }
+        }
+        return parts.join('').trim();
+    }
+
+    function renderReviewBodyNodes(contentEl, text, dir) {
+        // Remove all nodes before .course-ranks / .cf-en-review-bar
+        var anchor = contentEl.querySelector('.course-ranks, .cf-en-review-bar');
+        var toRemove = [];
+        for (var i = 0; i < contentEl.childNodes.length; i++) {
+            var n = contentEl.childNodes[i];
+            if (n === anchor) {
+                break;
+            }
+            toRemove.push(n);
+        }
+        toRemove.forEach(function (n) { n.remove(); });
+
+        var frag = document.createDocumentFragment();
+        var lines = text.split('\n');
+        lines.forEach(function (line, idx) {
+            if (idx > 0) {
+                frag.appendChild(document.createElement('br'));
+            }
+            frag.appendChild(document.createTextNode(line));
+        });
+
+        if (anchor) {
+            contentEl.insertBefore(frag, anchor);
+        } else {
+            contentEl.appendChild(frag);
+        }
+
+        contentEl.style.direction = dir;
+        contentEl.style.textAlign = dir === 'rtl' ? 'right' : 'left';
+    }
+
+    function getOrCreateReviewBar(contentEl) {
+        var bar = contentEl.querySelector('.cf-en-review-bar');
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.className = 'cf-en-review-bar';
+            contentEl.appendChild(bar);
+        }
+        return bar;
+    }
+
+    async function translateSingleReviewBox(box) {
+        if (!box || !isAutoReviewsEnabled()) {
+            return;
+        }
+        var state = box.dataset.cfEnState;
+        if (state === 'loading' || state === 'done') {
+            return;
+        }
+
+        var contentEl = box.querySelector('.box-content');
+        var footerEl = box.querySelector('.box-footer');
+        if (!contentEl) {
+            return;
+        }
+
+        // Localize Hebrew date in footer immediately (0ms, zero network)
+        if (footerEl && root.CheeseForkI18n && typeof root.CheeseForkI18n.translateHebrewDates === 'function') {
+            var footerNext = root.CheeseForkI18n.translateHebrewDates(footerEl.textContent);
+            if (footerNext !== footerEl.textContent) {
+                footerEl.textContent = footerNext;
+            }
+        }
+
+        contentEl.classList.add('cf-en-review-managed');
+        var origBodyText = box.dataset.cfEnOrigText !== undefined
+            ? box.dataset.cfEnOrigText
+            : extractReviewBodyText(contentEl);
+        box.dataset.cfEnOrigText = origBodyText;
+
+        if (!origBodyText || !HEBREW_RE.test(origBodyText)) {
+            box.dataset.cfEnState = 'done';
+            return;
+        }
+
+        box.dataset.cfEnState = 'loading';
+        var bar = getOrCreateReviewBar(contentEl);
+        bar.innerHTML = '';
+        var loadingBadge = document.createElement('span');
+        loadingBadge.className = 'cf-en-review-badge cf-en-review-loading';
+        loadingBadge.textContent = 'Translating review...';
+        bar.appendChild(loadingBadge);
+
+        var preparedText = preReplaceFeedbackLabels(origBodyText);
+        var res = await translateStringsWithCache([preparedText]);
+        var translatedBody = res.map[preparedText];
+
+        var succeeded = Boolean(
+            res.ok &&
+            translatedBody &&
+            translatedBody !== preparedText &&
+            !isMostlyHebrew(translatedBody)
+        );
+
+        if (!succeeded) {
+            box.dataset.cfEnState = 'error';
+            bar.innerHTML = '';
+            var errBadge = document.createElement('span');
+            errBadge.className = 'cf-en-review-badge cf-en-review-error';
+            errBadge.textContent = 'Translation unavailable';
+
+            var retryBtn = document.createElement('button');
+            retryBtn.type = 'button';
+            retryBtn.className = 'cf-en-review-toggle cf-en-review-retry';
+            retryBtn.textContent = 'Retry';
+            retryBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                box.dataset.cfEnState = '';
+                translateSingleReviewBox(box);
+            });
+
+            bar.appendChild(errBadge);
+            bar.appendChild(retryBtn);
+            return;
+        }
+
+        box.dataset.cfEnState = 'done';
+        renderReviewBodyNodes(contentEl, translatedBody, 'ltr');
+
+        bar.innerHTML = '';
+        if (isShowOriginalEnabled()) {
+            var okBadge = document.createElement('span');
+            okBadge.className = 'cf-en-review-badge';
+            okBadge.textContent = 'Auto-translated';
+
+            var toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.className = 'cf-en-review-toggle';
+            toggleBtn.textContent = 'Show original';
+
+            var showingOriginal = false;
+            toggleBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                showingOriginal = !showingOriginal;
+                if (showingOriginal) {
+                    renderReviewBodyNodes(contentEl, origBodyText, 'rtl');
+                    toggleBtn.textContent = 'Show English';
+                } else {
+                    renderReviewBodyNodes(contentEl, translatedBody, 'ltr');
+                    toggleBtn.textContent = 'Show original';
+                }
+            });
+
+            bar.appendChild(okBadge);
+            bar.appendChild(toggleBtn);
+        } else {
+            bar.remove();
+        }
+    }
+
     /**
-     * Translate all student review cards inside a #course-feedback container.
+     * Lazy per-active-slide translation inside #course-feedback-carousel,
+     * with adjacent-slide background prefetching.
      */
     async function processFeedbackContainer(container) {
         if (!container || !isAutoReviewsEnabled()) {
             return;
         }
-        var boxes = container.querySelectorAll('#course-feedback-carousel .timeline-box');
-        if (!boxes.length) {
+        var carousel = container.querySelector('#course-feedback-carousel') ||
+            (container.id === 'course-feedback-carousel' ? container : null);
+        if (!carousel) {
+            var singleBox = container.querySelector('.timeline-box');
+            if (singleBox) {
+                await translateSingleReviewBox(singleBox);
+            }
             return;
         }
 
-        var boxesToProcess = [];
-        var textsToTranslate = [];
-
-        boxes.forEach(function (box) {
-            if (box.dataset.cfEnProcessed === '1') {
+        function translateVisibleAndPrefetchNext() {
+            var items = Array.prototype.slice.call(carousel.querySelectorAll('.carousel-item'));
+            if (!items.length) {
                 return;
             }
-            box.dataset.cfEnProcessed = '1';
-
-            var contentEl = box.querySelector('.box-content');
-            var footerEl = box.querySelector('.box-footer');
-            if (!contentEl) {
-                return;
+            var activeIdx = items.findIndex(function (el) { return el.classList.contains('active'); });
+            if (activeIdx === -1) {
+                activeIdx = 0;
             }
-            var origHtml = contentEl.innerHTML;
-            // Collect non-empty Hebrew text nodes inside .box-content (skip template bold labels already translated)
-            var segments = [];
-            var walker = document.createTreeWalker(contentEl, NodeFilter.SHOW_TEXT, null);
-            var n;
-            while ((n = walker.nextNode())) {
-                var val = n.nodeValue;
-                if (val && HEBREW_RE.test(val)) {
-                    segments.push(n);
-                    textsToTranslate.push(val.trim());
-                }
-            }
-
-            if (footerEl && HEBREW_RE.test(footerEl.textContent)) {
-                textsToTranslate.push(footerEl.textContent.trim());
-            }
-
-            if (segments.length > 0 || (footerEl && HEBREW_RE.test(footerEl.textContent))) {
-                boxesToProcess.push({
-                    box: box,
-                    contentEl: contentEl,
-                    footerEl: footerEl,
-                    origHtml: origHtml,
-                    origFooter: footerEl ? footerEl.textContent : '',
-                    segments: segments
-                });
-            }
-        });
-
-        if (!boxesToProcess.length) {
-            return;
-        }
-
-        var translated = await translateStringsWithCache(textsToTranslate);
-        var map = translated.map;
-
-        boxesToProcess.forEach(function (item) {
-            item.contentEl.classList.add('cf-en-review-managed');
-            item.segments.forEach(function (textNode) {
-                var key = textNode.nodeValue.trim();
-                if (map[key]) {
-                    textNode.nodeValue = textNode.nodeValue.replace(key, map[key]);
-                }
-            });
-            var translatedHtml = item.contentEl.innerHTML;
-
-            var translatedFooter = item.origFooter;
-            if (item.footerEl) {
-                var fKey = item.origFooter.trim();
-                if (map[fKey]) {
-                    translatedFooter = map[fKey];
-                    item.footerEl.textContent = translatedFooter;
-                }
-            }
-
-            if (isShowOriginalEnabled() && !item.contentEl.querySelector('.cf-en-review-bar')) {
-                var bar = document.createElement('div');
-                bar.className = 'cf-en-review-bar';
-
-                var badge = document.createElement('span');
-                badge.className = 'cf-en-review-badge';
-                badge.textContent = 'Auto-translated';
-
-                var toggleBtn = document.createElement('button');
-                toggleBtn.type = 'button';
-                toggleBtn.className = 'cf-en-review-toggle';
-                toggleBtn.textContent = 'Show original';
-
-                var showingOriginal = false;
-                toggleBtn.addEventListener('click', function (e) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    showingOriginal = !showingOriginal;
-                    // Detach bar before swapping HTML, then re-append
-                    bar.remove();
-                    if (showingOriginal) {
-                        item.contentEl.innerHTML = item.origHtml;
-                        item.contentEl.style.direction = 'rtl';
-                        item.contentEl.style.textAlign = 'right';
-                        if (item.footerEl) {
-                            item.footerEl.textContent = item.origFooter;
+            var activeBox = items[activeIdx].querySelector('.timeline-box');
+            if (activeBox) {
+                translateSingleReviewBox(activeBox).then(function () {
+                    // Prefetch only the next slide gently in the background
+                    if (items.length > 1) {
+                        var nextIdx = (activeIdx + 1) % items.length;
+                        var nextBox = items[nextIdx].querySelector('.timeline-box');
+                        if (nextBox && !nextBox.dataset.cfEnState) {
+                            translateSingleReviewBox(nextBox);
                         }
-                        toggleBtn.textContent = 'Show English';
-                    } else {
-                        item.contentEl.innerHTML = translatedHtml;
-                        item.contentEl.style.direction = 'ltr';
-                        item.contentEl.style.textAlign = 'left';
-                        if (item.footerEl) {
-                            item.footerEl.textContent = translatedFooter;
-                        }
-                        toggleBtn.textContent = 'Show original';
                     }
-                    item.contentEl.appendChild(bar);
                 });
-
-                bar.appendChild(badge);
-                bar.appendChild(toggleBtn);
-                item.contentEl.appendChild(bar);
             }
-        });
+        }
+
+        if (!carousel.dataset.cfEnCarouselBound) {
+            carousel.dataset.cfEnCarouselBound = '1';
+
+            // Watch class changes on .carousel-item (works reliably across MAIN/Bootstrap events)
+            var slideObserver = new MutationObserver(function () {
+                translateVisibleAndPrefetchNext();
+            });
+            slideObserver.observe(carousel, {
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class']
+            });
+
+            if (typeof window.jQuery === 'function') {
+                window.jQuery(carousel).on('slid.bs.carousel slide.bs.carousel', function () {
+                    setTimeout(translateVisibleAndPrefetchNext, 0);
+                });
+            }
+        }
+
+        translateVisibleAndPrefetchNext();
     }
 
     /**
-     * Fallback: translate any residual uncached Hebrew text inside modals/info/histograms
-     * (e.g. from future semesters or unlisted staff names).
+     * Fallback: translate residual uncached Hebrew text outside student feedback containers.
      */
     async function translateResidualHebrewNodes(rootEl) {
         if (!rootEl) {
@@ -382,7 +525,7 @@
             if (!p || p.tagName === 'SCRIPT' || p.tagName === 'STYLE' || p.tagName === 'TEXTAREA' || p.tagName === 'OPTION') {
                 continue;
             }
-            if (p.closest('.cf-en-review-managed, [data-cf-en-skip]')) {
+            if (p.closest('#course-feedback, .course-feedback, .cf-en-review-managed, [data-cf-en-skip]')) {
                 continue;
             }
             var v = (n.nodeValue || '').trim();
@@ -397,7 +540,7 @@
         var res = await translateStringsWithCache(texts);
         targets.forEach(function (node) {
             var key = node.nodeValue.trim();
-            if (res.map[key]) {
+            if (res.map[key] && res.map[key] !== key) {
                 node.nodeValue = node.nodeValue.replace(key, res.map[key]);
             }
         });
@@ -405,8 +548,11 @@
 
     var exported = {
         hashString: hashString,
+        isMostlyHebrew: isMostlyHebrew,
+        preReplaceFeedbackLabels: preReplaceFeedbackLabels,
         translateStringsWithCache: translateStringsWithCache,
         processFeedbackContainer: processFeedbackContainer,
+        translateSingleReviewBox: translateSingleReviewBox,
         translateResidualHebrewNodes: translateResidualHebrewNodes,
         clearTranslationCache: clearTranslationCache
     };

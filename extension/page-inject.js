@@ -140,42 +140,66 @@
         return val;
     });
 
-    // 3. Hook CourseManager prototype cleanly (preserving raw Hebrew internal structures)
+    // 3. Hook CourseManager constructor & prototype cleanly (immune to function hoisting overwrite)
+    function patchCourseManagerPrototype(CM) {
+        if (!CM || !CM.prototype) {
+            return;
+        }
+
+        if (typeof CM.prototype.getTitle === 'function' && !CM.prototype.getTitle.__cfEnMethod) {
+            var origGetTitle = CM.prototype.getTitle;
+            CM.prototype.getTitle = function (course) {
+                ensureSemesterDataLoaded();
+                var general = this.coursesHashmap && this.coursesHashmap[course] && this.coursesHashmap[course].general;
+                if (general) {
+                    return general['מספר מקצוע'] + ' - ' + localizer.getEnglishCourseName(course, general['שם מקצוע']);
+                }
+                return origGetTitle.call(this, course);
+            };
+            CM.prototype.getTitle.__cfEnMethod = true;
+        }
+
+        if (typeof CM.prototype.getDescription === 'function' && !CM.prototype.getDescription.__cfEnMethod) {
+            CM.prototype.getDescription = function (course, options) {
+                ensureSemesterDataLoaded();
+                return localizer.buildEnglishDescription(this, course, options);
+            };
+            CM.prototype.getDescription.__cfEnMethod = true;
+        }
+
+        if (typeof CM.prototype.getLessonType === 'function' && !CM.prototype.getLessonType.__cfEnMethod) {
+            var origGetLessonType = CM.prototype.getLessonType;
+            CM.prototype.getLessonType = function (lesson) {
+                var raw = origGetLessonType.call(this, lesson);
+                return localizer.getEnglishLessonType(raw);
+            };
+            CM.prototype.getLessonType.__cfEnMethod = true;
+        }
+
+        if (typeof CM.prototype.getLessonTypeAndNumber === 'function' && !CM.prototype.getLessonTypeAndNumber.__cfEnMethod) {
+            CM.prototype.getLessonTypeAndNumber = function (lesson) {
+                if (lesson['סוג'] === 'sadna') {
+                    return 'Workshop';
+                }
+                return localizer.getEnglishLessonType(lesson['סוג']) + ' ' + lesson['מס.'];
+            };
+            CM.prototype.getLessonTypeAndNumber.__cfEnMethod = true;
+        }
+    }
+
     hookGlobal('CourseManager', function (CM) {
-        if (!CM || !CM.prototype || CM.prototype.__cfEnWrapped) {
+        if (typeof CM !== 'function' || CM.__cfEnCtorWrapped) {
             return CM;
         }
-        CM.prototype.__cfEnWrapped = true;
 
-        var origGetTitle = CM.prototype.getTitle;
-        CM.prototype.getTitle = function (course) {
-            ensureSemesterDataLoaded();
-            var general = this.coursesHashmap && this.coursesHashmap[course] && this.coursesHashmap[course].general;
-            if (general) {
-                return general['מספר מקצוע'] + ' - ' + localizer.getEnglishCourseName(course, general['שם מקצוע']);
-            }
-            return origGetTitle.call(this, course);
-        };
+        function WrappedCourseManager() {
+            patchCourseManagerPrototype(CM);
+            return CM.apply(this, arguments);
+        }
+        WrappedCourseManager.prototype = CM.prototype;
+        WrappedCourseManager.__cfEnCtorWrapped = true;
 
-        CM.prototype.getDescription = function (course, options) {
-            ensureSemesterDataLoaded();
-            return localizer.buildEnglishDescription(this, course, options);
-        };
-
-        var origGetLessonType = CM.prototype.getLessonType;
-        CM.prototype.getLessonType = function (lesson) {
-            var raw = origGetLessonType.call(this, lesson);
-            return localizer.getEnglishLessonType(raw);
-        };
-
-        CM.prototype.getLessonTypeAndNumber = function (lesson) {
-            if (lesson['סוג'] === 'sadna') {
-                return 'Workshop';
-            }
-            return localizer.getEnglishLessonType(lesson['סוג']) + ' ' + lesson['מס.'];
-        };
-
-        return CM;
+        return WrappedCourseManager;
     });
 
     // 4. Hook jQuery plugins & AJAX (Selectize, FullCalendar, $.get, $.getJSON)
@@ -549,6 +573,77 @@
         }
     }
 
+    function translateHistogramStaffNames(container) {
+        if (!container || !container.querySelectorAll) {
+            return;
+        }
+        var semSelectOptions = container.querySelectorAll('.histogram-semesters option');
+        var staffCells = container.querySelectorAll('.histogram-staff-table tbody td:first-child');
+        if (!semSelectOptions.length && !staffCells.length) {
+            return;
+        }
+
+        var trailingHebRe = /([\u0590-\u05FF][\u0590-\u05FF'"\-\s]*)$/;
+        var missingSet = new Set();
+
+        function tryLocalStaff(hebName) {
+            var en = localizer.getEnglishStaff(hebName);
+            return en && !I18n.hasHebrew(en) ? en : null;
+        }
+
+        semSelectOptions.forEach(function (opt) {
+            var m = trailingHebRe.exec(opt.textContent || '');
+            if (m) {
+                var heb = m[1].trim();
+                var localEn = tryLocalStaff(heb);
+                if (localEn) {
+                    opt.textContent = opt.textContent.slice(0, m.index) + localEn;
+                } else {
+                    missingSet.add(heb);
+                }
+            }
+        });
+
+        staffCells.forEach(function (td) {
+            var heb = (td.textContent || '').trim();
+            if (heb && I18n.hasHebrew(heb)) {
+                var localEn = tryLocalStaff(heb);
+                if (localEn) {
+                    td.textContent = localEn;
+                } else {
+                    missingSet.add(heb);
+                }
+            }
+        });
+
+        if (missingSet.size > 0) {
+            var missing = Array.from(missingSet);
+            ReviewTrans.translateStringsWithCache(missing).then(function (res) {
+                var map = res.map || {};
+                Object.keys(map).forEach(function (heb) {
+                    if (map[heb] && map[heb] !== heb) {
+                        localizer.dynamicCache['staff:' + heb] = map[heb];
+                    }
+                });
+                semSelectOptions.forEach(function (opt) {
+                    var m = trailingHebRe.exec(opt.textContent || '');
+                    if (m) {
+                        var heb = m[1].trim();
+                        if (map[heb] && map[heb] !== heb) {
+                            opt.textContent = opt.textContent.slice(0, m.index) + map[heb];
+                        }
+                    }
+                });
+                staffCells.forEach(function (td) {
+                    var heb = (td.textContent || '').trim();
+                    if (heb && map[heb] && map[heb] !== heb) {
+                        td.textContent = map[heb];
+                    }
+                });
+            });
+        }
+    }
+
     function translateDomRoot(node) {
         if (!node) {
             return;
@@ -557,12 +652,14 @@
         rewriteExternalLinks(node);
 
         if (node.nodeType === 1) {
+            translateHistogramStaffNames(node);
+
             // Handle student feedback carousels
             if (node.id === 'course-feedback' || node.classList.contains('course-feedback') || node.querySelector('#course-feedback, .course-feedback')) {
                 var fbContainer = node.id === 'course-feedback' ? node : (node.querySelector('#course-feedback') || node);
                 ReviewTrans.processFeedbackContainer(fbContainer);
             }
-            // Fallback translation for any residual Hebrew inside course info / histograms / diff dialog
+            // Fallback translation for any residual Hebrew inside course info / histograms / diff dialog (never feedback)
             if (node.matches('.course-information, .inline-histograms, .modal-dialog, .course-metadata-diff-container') ||
                 node.querySelector('.course-information, .inline-histograms, .histogram-staff-table')) {
                 ReviewTrans.translateResidualHebrewNodes(node);

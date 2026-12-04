@@ -84,6 +84,8 @@
         'ועוד מועד אחד נוסף': 'and 1 more exam date',
 
         // Footer
+        'מציג מידע עבור סמסטר': 'Showing data for',
+        'תוכנת על ידי': 'Created by',
         'מיכאל מלצב': 'Michael Maltsev',
         'מדיניות פרטיות': 'Privacy Policy',
 
@@ -338,6 +340,20 @@
         // Pre-requisite course tooltip not offered this semester
         [/^(\d{6,8}) - (.+?) \(לא מועבר בסמסטר\)$/, '$1 - $2 (Not offered this semester)'],
 
+        // Histogram exam category with optional average grade (e.g. "מבחן מועד א': 74")
+        [/^(מבחן מועד [אבג]'|סופי מועד [אבג]'|סופי)(\s*:\s*[\s\S]*)?$/, function (_, cat, rest) {
+            var catMap = {
+                "מבחן מועד א'": 'Exam Moed A',
+                "סופי מועד א'": 'Final Moed A',
+                "מבחן מועד ב'": 'Exam Moed B',
+                "סופי מועד ב'": 'Final Moed B',
+                "מבחן מועד ג'": 'Exam Moed C',
+                "סופי מועד ג'": 'Final Moed C',
+                'סופי': 'Final'
+            };
+            return (catMap[cat] || cat) + (rest || '');
+        }],
+
         // Histogram semester dropdown summary format: "חורף 2025-2026    א' 76  ב' 66  סופי 77  ..."
         [/^(חורף \d{4}-\d{4}|אביב \d{4}|קיץ \d{4})([\s\S]*)$/, function (_, sem, rest) {
             var semEn = translatePhrase(sem);
@@ -382,6 +398,33 @@
         }]
     ];
 
+    var HEBREW_MONTHS = {
+        'ינואר': 'January',
+        'פברואר': 'February',
+        'מרץ': 'March',
+        'מרס': 'March',
+        'אפריל': 'April',
+        'מאי': 'May',
+        'יוני': 'June',
+        'יולי': 'July',
+        'אוגוסט': 'August',
+        'ספטמבר': 'September',
+        'אוקטובר': 'October',
+        'נובמבר': 'November',
+        'דצמבר': 'December'
+    };
+
+    var HEBREW_DATE_RE = /(\d{1,2})\s+ב(ינואר|פברואר|מרץ|מרס|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר)\s+(\d{4})/g;
+
+    function translateHebrewDates(str) {
+        if (typeof str !== 'string' || !HEBREW_RE.test(str)) {
+            return str;
+        }
+        return str.replace(HEBREW_DATE_RE, function (_, day, monthHeb, year) {
+            return day + ' ' + (HEBREW_MONTHS[monthHeb] || monthHeb) + ' ' + year;
+        });
+    }
+
     function translatePhrase(input) {
         if (typeof input !== 'string' || !input) {
             return input;
@@ -406,6 +449,10 @@
                 }
             }
         }
+        var withDates = translateHebrewDates(input);
+        if (withDates !== input) {
+            return withDates;
+        }
         return input;
     }
 
@@ -417,11 +464,12 @@
         for (var i = 0; i < HTML_REPLACEMENTS.length; i++) {
             out = out.replace(HTML_REPLACEMENTS[i][0], HTML_REPLACEMENTS[i][1]);
         }
-        // Also replace exact phrases bounded cleanly inside HTML text
-        Object.keys(EXACT_MAP).forEach(function (heb) {
-            if (out.indexOf(heb) !== -1) {
-                out = out.split(heb).join(EXACT_MAP[heb]);
+        // Only translate whole text segments between HTML tags, never substrings inside Hebrew words!
+        out = out.replace(/>([^<]+)</g, function (_, textSegment) {
+            if (!HEBREW_RE.test(textSegment)) {
+                return '>' + textSegment + '<';
             }
+            return '>' + translatePhrase(textSegment) + '<';
         });
         return out;
     }
@@ -502,6 +550,7 @@
         EXACT_MAP: EXACT_MAP,
         REGEX_RULES: REGEX_RULES,
         hasHebrew: hasHebrew,
+        translateHebrewDates: translateHebrewDates,
         translatePhrase: translatePhrase,
         translateHtmlSnippet: translateHtmlSnippet,
         translateTextNode: translateTextNode,

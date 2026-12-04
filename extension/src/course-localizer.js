@@ -19,7 +19,68 @@
         this.semesterCourses = (options && options.semesterCourses) || {};
         this.loadedSemester = (options && options.loadedSemester) || null;
         this.dynamicCache = {};
+        this.bareStaffIndex = {};
+        this.rebuildBareStaffIndex();
     }
+
+    CourseLocalizer.prototype.rebuildBareStaffIndex = function () {
+        var index = {};
+        var staffMap = (this.commonDict && this.commonDict.staff) || {};
+        var titlesMap = (this.commonDict && this.commonDict.academicTitles) || {};
+        var hebTitles = Object.keys(titlesMap).sort(function (a, b) { return b.length - a.length; });
+        var enTitles = ['Assoc. Prof.', 'Asst. Prof.', 'Prof.', 'Dr.', 'Mr.', 'Ms.', 'Eng.', 'Arch.'];
+
+        function stripHebTitle(s) {
+            for (var i = 0; i < hebTitles.length; i++) {
+                if (s.indexOf(hebTitles[i] + ' ') === 0) {
+                    return s.slice(hebTitles[i].length + 1).trim();
+                }
+            }
+            return s;
+        }
+
+        function stripEnTitle(s) {
+            for (var i = 0; i < enTitles.length; i++) {
+                if (s.indexOf(enTitles[i] + ' ') === 0) {
+                    return s.slice(enTitles[i].length + 1).trim();
+                }
+            }
+            return s;
+        }
+
+        Object.keys(staffMap).forEach(function (hebFull) {
+            var enFull = staffMap[hebFull];
+            if (!enFull || HEBREW_RE.test(enFull)) {
+                return;
+            }
+            var bareHeb = stripHebTitle(hebFull.trim()).replace(/\s+/g, ' ');
+            var bareEn = stripEnTitle(enFull.trim()).replace(/\s+/g, ' ');
+            if (!bareHeb || !bareEn) {
+                return;
+            }
+            if (!index[bareHeb]) {
+                index[bareHeb] = bareEn;
+            }
+            var parts = bareHeb.split(' ');
+            if (parts.length === 2) {
+                var rev2 = parts[1] + ' ' + parts[0];
+                if (!index[rev2]) {
+                    index[rev2] = bareEn;
+                }
+            } else if (parts.length === 3) {
+                var rev3a = parts[1] + ' ' + parts[2] + ' ' + parts[0];
+                var rev3b = parts[2] + ' ' + parts[0] + ' ' + parts[1];
+                if (!index[rev3a]) {
+                    index[rev3a] = bareEn;
+                }
+                if (!index[rev3b]) {
+                    index[rev3b] = bareEn;
+                }
+            }
+        });
+
+        this.bareStaffIndex = index;
+    };
 
     CourseLocalizer.prototype.loadSyncJson = function (relativePath) {
         if (!this.baseUrl || typeof XMLHttpRequest === 'undefined') {
@@ -42,6 +103,7 @@
         var common = this.loadSyncJson('data/common_dict.json');
         if (common) {
             this.commonDict = common;
+            this.rebuildBareStaffIndex();
         }
         if (semester) {
             var semData = this.loadSyncJson('data/courses_en_' + semester + '.json');
@@ -123,9 +185,12 @@
             if (staffMap[trimmed]) {
                 return staffMap[trimmed];
             }
-            // Also check dynamic cache
+            // Also check dynamic cache & bare/reversed staff index (for Last First in histograms)
             if (self.dynamicCache['staff:' + trimmed]) {
                 return self.dynamicCache['staff:' + trimmed];
+            }
+            if (self.bareStaffIndex && self.bareStaffIndex[trimmed]) {
+                return self.bareStaffIndex[trimmed];
             }
             // Strip academic title if present and look up bare name
             var keys = Object.keys(titlesMap).sort(function (a, b) { return b.length - a.length; });
@@ -135,6 +200,9 @@
                     var rest = trimmed.slice(ht.length + 1).trim();
                     if (staffMap[rest]) {
                         return titlesMap[ht] + ' ' + staffMap[rest];
+                    }
+                    if (self.bareStaffIndex && self.bareStaffIndex[rest]) {
+                        return titlesMap[ht] + ' ' + self.bareStaffIndex[rest];
                     }
                     if (self.dynamicCache['staff:' + rest]) {
                         return titlesMap[ht] + ' ' + self.dynamicCache['staff:' + rest];

@@ -14,6 +14,7 @@ function loadExtensionScript(relPath, extraGlobals = {}) {
         setTimeout,
         clearTimeout,
         fetch: globalThis.fetch,
+        AbortController: globalThis.AbortController,
         URL,
         TextEncoder,
         TextDecoder,
@@ -31,6 +32,9 @@ function loadExtensionScript(relPath, extraGlobals = {}) {
         Error,
         encodeURIComponent,
         decodeURIComponent,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        postMessage: () => {},
         ...extraGlobals
     };
     sandbox.globalThis = sandbox;
@@ -101,12 +105,25 @@ test('i18n-ui translates all major static and parameterized Hebrew UI strings', 
         ['13 חוות דעת', '13 reviews'],
         ['הסתרת אירועים מסוג Lecture', 'Hide Lecture events'],
         ['ועוד 3 אחרים', '+3 more'],
-        ['02340114 - מבוא למדעי המחשב (לא מועבר בסמסטר)', '02340114 - מבוא למדעי המחשב (Not offered this semester)']
+        ['02340114 - מבוא למדעי המחשב (לא מועבר בסמסטר)', '02340114 - מבוא למדעי המחשב (Not offered this semester)'],
+        ['מציג מידע עבור סמסטר', 'Showing data for'],
+        ['תוכנת על ידי', 'Created by'],
+        ['- idk, 29 באוגוסט 2026', '- idk, 29 August 2026'],
+        ["מבחן מועד א': 74", 'Exam Moed A: 74'],
+        ["סופי מועד ב': 66", 'Final Moed B: 66'],
+        ['סופי: 87', 'Final: 87']
     ];
 
     for (const [heb, expected] of samples) {
         assert.equal(I18n.translatePhrase(heb), expected, `Failed phrase: ${heb}`);
     }
+
+    // Word-boundary safety inside HTML snippets
+    const snippet = '<div>הפקולטה למתמטיקה</div><div>קבוצה 77 סגורה לסיניים בלבד</div><div>סגור</div>';
+    const outSnippet = I18n.translateHtmlSnippet(snippet);
+    assert.ok(!outSnippet.includes('הFaculty'), 'Must not corrupt הפקולטה into הFaculty');
+    assert.ok(!outSnippet.includes('Closeה'), 'Must not corrupt סגורה into Closeה');
+    assert.ok(outSnippet.includes('<div>Close</div>'), 'Exact segment Close still translates');
 });
 
 test('CourseLocalizer localizes display strings without mutating raw Hebrew course structures', () => {
@@ -193,13 +210,122 @@ test('CourseLocalizer localizes display strings without mutating raw Hebrew cour
     const calTitle = localizer.formatLessonTitle(fakeCourseManager, '02340124', rawCourse.schedule[0]);
     assert.equal(calTitle, 'Lecture 10\nTaub (Computer Science) 1\nDr. Hila Peleg\nIntroduction to Systems Programming');
 
+    // Reversed Last First staff lookup for technion-histograms
+    const histLocalizer = new CourseLocalizer({
+        commonDict: {
+            faculties: {},
+            frameworks: {},
+            lessonTypes: {},
+            buildings: {},
+            academicTitles: { 'ד"ר': 'Dr.', 'פרופ"ח': 'Assoc. Prof.' },
+            staff: { 'פרופ"ח ברק פישביין': 'Assoc. Prof. Barak Fishbain' },
+            courseNames: {}
+        }
+    });
+    assert.equal(histLocalizer.getEnglishStaff('פישביין ברק'), 'Barak Fishbain');
+
     // Raw object remains untouched
     assert.equal(rawCourse.general['שם מקצוע'], 'מבוא לתכנות מערכות');
     assert.equal(rawCourse.schedule[0]['סוג'], 'הרצאה');
     assert.equal(rawCourse.schedule[0]['יום'], 'ראשון');
 });
 
+test('CourseManager hook survives JS function hoisting prototype assignments', () => {
+    const mockDoc = {
+        documentElement: {
+            lang: 'he',
+            dir: 'rtl',
+            classList: {
+                _set: new Set(),
+                contains(c) { return this._set.has(c); },
+                add(c) { this._set.add(c); }
+            },
+            dataset: { cfEnEnabled: '1' }
+        },
+        readyState: 'loading',
+        addEventListener: () => {},
+        createElement: () => ({
+            _text: '',
+            set textContent(v) { this._text = String(v); },
+            get innerHTML() {
+                return this._text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            }
+        })
+    };
+    const noopObserver = class {
+        observe() {}
+    };
+
+    const ctx = loadExtensionScript('extension/src/i18n-ui.js', {
+        document: mockDoc,
+        MutationObserver: noopObserver
+    });
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'extension/src/course-localizer.js'), 'utf8'), ctx);
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'extension/src/review-translator.js'), 'utf8'), ctx);
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'extension/page-inject.js'), 'utf8'), ctx);
+
+    // Pre-populate localizer with English course
+    ctx.__cfEnLocalizer.semesterCourses = {
+        '01040168': { n: 'Algebra B', s: 'Determinants and eigenvalues.', r: 'Dr. Alan Lew' }
+    };
+    ctx.__cfEnLocalizer.loadedSemester = '202601';
+    ctx.currentSemester = '202601';
+
+    // Simulate course-manager.js: hoisted function CourseManager + later prototype assignments
+    vm.runInNewContext(`
+        var OrigCM = function CourseManager(allCourses) {
+            this.coursesHashmap = {};
+            allCourses.forEach((c) => { this.coursesHashmap[c.general['מספר מקצוע']] = c; });
+        };
+        window.CourseManager = OrigCM;
+        OrigCM.prototype.isComputerScienceCourse = () => false;
+        OrigCM.prototype.toOldCourseNumber = (c) => c;
+        OrigCM.prototype.getGeneralInfo = function (c) { return this.coursesHashmap[c].general; };
+        OrigCM.prototype.getTitle = function (c) {
+            return this.coursesHashmap[c].general['מספר מקצוע'] + ' - ' + this.coursesHashmap[c].general['שם מקצוע'];
+        };
+        OrigCM.prototype.getDescription = function () { return 'HEBREW_ORIG'; };
+    `, ctx);
+
+    const instance = vm.runInNewContext(`new window.CourseManager([{
+        general: { 'מספר מקצוע': '01040168', 'שם מקצוע': 'אלגברה ב' },
+        schedule: []
+    }])`, ctx);
+
+    assert.equal(instance.getTitle('01040168'), '01040168 - Algebra B');
+    assert.ok(instance.getDescription('01040168', { html: true }).includes('Determinants and eigenvalues.'));
+});
+
+test('background translator fast-fails timed-out provider and falls back cleanly', async () => {
+    Bg.clearMemoryCache();
+    const calls = [];
+    const mockFetch = async (url, init) => {
+        calls.push(url);
+        if (url.includes('translate.googleapis.com')) {
+            return new Promise((resolve, reject) => {
+                if (init?.signal) {
+                    init.signal.addEventListener('abort', () => reject(new Error('aborted')));
+                }
+            });
+        }
+        if (url.includes('clients5.google.com')) {
+            return {
+                ok: true,
+                status: 200,
+                json: async () => (['Great course and clear lectures.'])
+            };
+        }
+        throw new Error('Unexpected URL: ' + url);
+    };
+
+    const res = await Bg.translateBatch(['קורס מצוין והרצאות ברורות'], mockFetch, { timeoutMs: 40 });
+    assert.equal(res.translations[0], 'Great course and clear lectures.');
+    assert.equal(res.provider, 'google-clients5');
+    assert.equal(calls.length, 2);
+});
+
 test('background translator falls back across free providers when primary fails', async () => {
+    Bg.clearMemoryCache();
     const calls = [];
     const mockFetch = async (url) => {
         calls.push(url);

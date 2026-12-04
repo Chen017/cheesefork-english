@@ -16,64 +16,98 @@
         return /[\u0590-\u05FF]/.test(text || '');
     }
 
+    async function fetchWithTimeout(url, fetchFn, timeoutMs) {
+        var ms = typeof timeoutMs === 'number' ? timeoutMs : 6500;
+        var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        var timerId;
+        var raceTimerId;
+        try {
+            var fetchPromise = controller
+                ? fetchFn(url, { signal: controller.signal })
+                : fetchFn(url);
+            var timeoutPromise = new Promise(function (_, reject) {
+                raceTimerId = setTimeout(function () {
+                    if (controller) {
+                        controller.abort();
+                    }
+                    reject(new Error('Provider timeout after ' + ms + 'ms'));
+                }, ms);
+            });
+            return await Promise.race([fetchPromise, timeoutPromise]);
+        } finally {
+            clearTimeout(timerId);
+            clearTimeout(raceTimerId);
+        }
+    }
+
     /**
      * Provider 1: Google Translate gtx endpoint (free, no key).
      */
-    async function translateViaGoogleGtx(text, fetchFn) {
-        var url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=iw&tl=en&dt=t&q=' +
-            encodeURIComponent(text);
-        var resp = await fetchFn(url);
-        if (!resp.ok) {
-            throw new Error('Google GTX HTTP ' + resp.status);
+    async function translateViaGoogleGtx(text, fetchFn, timeoutMs) {
+        var chunks = splitIntoChunks(text, 1800);
+        var outChunks = [];
+        for (var i = 0; i < chunks.length; i++) {
+            var url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=iw&tl=en&dt=t&q=' +
+                encodeURIComponent(chunks[i]);
+            var resp = await fetchWithTimeout(url, fetchFn, timeoutMs);
+            if (!resp.ok) {
+                throw new Error('Google GTX HTTP ' + resp.status);
+            }
+            var data = await resp.json();
+            if (!Array.isArray(data) || !Array.isArray(data[0])) {
+                throw new Error('Google GTX unexpected payload');
+            }
+            var out = data[0].map(function (seg) {
+                return Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : '';
+            }).join('');
+            if (!out.trim()) {
+                throw new Error('Google GTX empty output');
+            }
+            outChunks.push(out.trim());
         }
-        var data = await resp.json();
-        if (!Array.isArray(data) || !Array.isArray(data[0])) {
-            throw new Error('Google GTX unexpected payload');
-        }
-        var out = data[0].map(function (seg) {
-            return Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : '';
-        }).join('');
-        if (!out.trim()) {
-            throw new Error('Google GTX empty output');
-        }
-        return out.trim();
+        return outChunks.join('\n');
     }
 
     /**
      * Provider 2: Google Translate dict-chrome-ex endpoint (free, no key).
      */
-    async function translateViaGoogleClients5(text, fetchFn) {
-        var url = 'https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=he&tl=en&q=' +
-            encodeURIComponent(text);
-        var resp = await fetchFn(url);
-        if (!resp.ok) {
-            throw new Error('Google clients5 HTTP ' + resp.status);
-        }
-        var data = await resp.json();
-        var out = '';
-        if (Array.isArray(data) && data.length > 0) {
-            if (typeof data[0] === 'string') {
-                out = data[0];
-            } else if (Array.isArray(data[0]) && typeof data[0][0] === 'string') {
-                out = data[0][0];
+    async function translateViaGoogleClients5(text, fetchFn, timeoutMs) {
+        var chunks = splitIntoChunks(text, 1800);
+        var outChunks = [];
+        for (var i = 0; i < chunks.length; i++) {
+            var url = 'https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=he&tl=en&q=' +
+                encodeURIComponent(chunks[i]);
+            var resp = await fetchWithTimeout(url, fetchFn, timeoutMs);
+            if (!resp.ok) {
+                throw new Error('Google clients5 HTTP ' + resp.status);
             }
+            var data = await resp.json();
+            var out = '';
+            if (Array.isArray(data) && data.length > 0) {
+                if (typeof data[0] === 'string') {
+                    out = data[0];
+                } else if (Array.isArray(data[0]) && typeof data[0][0] === 'string') {
+                    out = data[0][0];
+                }
+            }
+            if (!out.trim()) {
+                throw new Error('Google clients5 empty output');
+            }
+            outChunks.push(out.trim());
         }
-        if (!out.trim()) {
-            throw new Error('Google clients5 empty output');
-        }
-        return out.trim();
+        return outChunks.join('\n');
     }
 
     /**
      * Provider 3: MyMemory free translation endpoint (chunks <= 450 chars).
      */
-    async function translateViaMyMemory(text, fetchFn) {
+    async function translateViaMyMemory(text, fetchFn, timeoutMs) {
         var chunks = splitIntoChunks(text, 450);
         var results = [];
         for (var i = 0; i < chunks.length; i++) {
             var url = 'https://api.mymemory.translated.net/get?langpair=he|en&q=' +
                 encodeURIComponent(chunks[i]);
-            var resp = await fetchFn(url);
+            var resp = await fetchWithTimeout(url, fetchFn, timeoutMs);
             if (!resp.ok) {
                 throw new Error('MyMemory HTTP ' + resp.status);
             }
@@ -84,7 +118,7 @@
             }
             results.push(translated.trim());
         }
-        return results.join(' ');
+        return results.join('\n');
     }
 
     function splitIntoChunks(text, maxLen) {
@@ -113,7 +147,7 @@
         return chunks;
     }
 
-    async function translateSingleWithFallback(text, fetchFn) {
+    async function translateSingleWithFallback(text, fetchFn, timeoutMs) {
         var clean = (text || '').trim();
         if (!clean || !hasHebrew(clean)) {
             return { text: clean, provider: 'none' };
@@ -134,7 +168,7 @@
 
             for (var i = 0; i < providers.length; i++) {
                 try {
-                    var translated = await providers[i].fn(clean, fetchFn);
+                    var translated = await providers[i].fn(clean, fetchFn, timeoutMs);
                     memoryCache.set(clean, translated);
                     return { text: translated, provider: providers[i].name };
                 } catch (err) {
@@ -150,8 +184,9 @@
         return promise;
     }
 
-    async function translateBatch(texts, fetchFn) {
+    async function translateBatch(texts, fetchFn, options) {
         var fn = fetchFn || globalThis.fetch.bind(globalThis);
+        var timeoutMs = options && options.timeoutMs;
         var list = Array.isArray(texts) ? texts : [];
         var results = new Array(list.length);
         var providerUsed = 'none';
@@ -163,10 +198,14 @@
         async function worker() {
             while (index < list.length) {
                 var current = index++;
-                var res = await translateSingleWithFallback(list[current], fn);
+                var res = await translateSingleWithFallback(list[current], fn, timeoutMs);
                 results[current] = res.text;
                 if (res.provider !== 'none' && res.provider !== 'cache') {
-                    providerUsed = res.provider;
+                    if (res.provider !== 'fallback-original' || providerUsed === 'none') {
+                        providerUsed = res.provider;
+                    }
+                } else if (res.provider === 'cache' && providerUsed === 'none') {
+                    providerUsed = 'cache';
                 }
             }
         }
@@ -273,12 +312,14 @@
 
     var exported = {
         DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+        fetchWithTimeout: fetchWithTimeout,
         translateViaGoogleGtx: translateViaGoogleGtx,
         translateViaGoogleClients5: translateViaGoogleClients5,
         translateViaMyMemory: translateViaMyMemory,
         translateSingleWithFallback: translateSingleWithFallback,
         translateBatch: translateBatch,
-        splitIntoChunks: splitIntoChunks
+        splitIntoChunks: splitIntoChunks,
+        clearMemoryCache: function () { memoryCache.clear(); }
     };
 
     if (typeof module !== 'undefined' && module.exports) {
