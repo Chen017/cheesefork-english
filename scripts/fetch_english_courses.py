@@ -79,7 +79,7 @@ def save_json(path: Path, data: Any, compact: bool = False) -> None:
     path.write_text(content, encoding="utf-8")
 
 
-def sap_batch_get(query: str, retries: int = 5) -> dict[str, Any]:
+def sap_batch_get(query: str, retries: int = 4) -> dict[str, Any]:
     body = (
         "\r\n--batch_1d12-afbf-e3c7\r\n"
         "Content-Type: application/http\r\n"
@@ -94,10 +94,10 @@ def sap_batch_get(query: str, retries: int = 5) -> dict[str, Any]:
         "MaxDataServiceVersion: 2.0\r\n\r\n\r\n"
         "--batch_1d12-afbf-e3c7--\r\n"
     )
-    delay = 3.0
+    delay = 2.0
     for attempt in range(1, retries + 1):
         try:
-            resp = session.post(SAP_BATCH_URL, headers=SAP_HEADERS, data=body, timeout=60)
+            resp = session.post(SAP_BATCH_URL, headers=SAP_HEADERS, data=body, timeout=(20, 60))
             if resp.status_code != 202:
                 raise RuntimeError(f"SAP returned status {resp.status_code}")
             chunks = resp.text.replace("\r\n", "\n").strip().split("\n\n")
@@ -109,7 +109,7 @@ def sap_batch_get(query: str, retries: int = 5) -> dict[str, Any]:
                 raise
             print(f"  SAP retry {attempt}/{retries} after error: {exc}", file=sys.stderr)
             time.sleep(delay)
-            delay = min(delay * 2, 30.0)
+            delay = min(delay * 2, 20.0)
     raise RuntimeError("Unreachable")
 
 
@@ -134,16 +134,26 @@ def fetch_sap_english_courses(year: int, sap_sem: int) -> dict[str, dict[str, An
     return by_course
 
 
-def fetch_cheesefork_semester(year: int, sap_sem: int) -> list[dict[str, Any]]:
+def fetch_cheesefork_semester(year: int, sap_sem: int, retries: int = 3) -> list[dict[str, Any]]:
     url = f"https://sap.cheesefork.cf/courses_{year}_{sap_sem}.min.js"
-    resp = session.get(url, timeout=30)
-    resp.raise_for_status()
-    raw = resp.text.strip()
-    prefix = "var courses_from_rishum ="
-    if not raw.startswith(prefix):
-        raise RuntimeError(f"Unexpected format from {url}")
-    payload = raw[len(prefix) :].strip().rstrip(";")
-    return json.loads(payload)
+    delay = 2.0
+    for attempt in range(1, retries + 1):
+        try:
+            resp = session.get(url, timeout=(15, 30))
+            resp.raise_for_status()
+            raw = resp.text.strip()
+            prefix = "var courses_from_rishum ="
+            if not raw.startswith(prefix):
+                raise RuntimeError(f"Unexpected format from {url}")
+            payload = raw[len(prefix) :].strip().rstrip(";")
+            return json.loads(payload)
+        except Exception as exc:
+            if attempt == retries:
+                raise
+            print(f"  CheeseFork retry {attempt}/{retries} after error: {exc}", file=sys.stderr)
+            time.sleep(delay)
+            delay = min(delay * 2, 15.0)
+    raise RuntimeError("Unreachable")
 
 
 def smart_title_case_name(name: str) -> str:
@@ -381,10 +391,18 @@ def main() -> None:
         default=",".join(DEFAULT_SEMESTERS),
         help="Comma-separated YYYY-SSS list (default: %(default)s)",
     )
+    parser.add_argument(
+        "--strict-sap",
+        action="store_true",
+        help="Fail immediately if Technion SAP OData portal is unreachable instead of falling back to existing bundles.",
+    )
     args = parser.parse_args()
 
     curated = load_json(CURATED_PATH, {})
     cache: dict[str, str] = load_json(CACHE_PATH, {})
+    existing_common: dict[str, Any] = load_json(OUT_DATA_DIR / "common_dict.json", {})
+    existing_faculties_map: dict[str, str] = dict(existing_common.get("faculties", {}))
+    existing_staff_map: dict[str, str] = dict(existing_common.get("staff", {}))
 
     faculties_map: dict[str, str] = dict(curated.get("faculties", {}))
     frameworks_map: dict[str, str] = dict(curated.get("frameworks", {}))
@@ -399,33 +417,78 @@ def main() -> None:
     semesters_parsed = [parse_semester_arg(s) for s in args.semesters.split(",") if s.strip()]
 
     # Track uncached strings across all semesters
-    raw_semesters_data: list[tuple[int, int, str, list[dict[str, Any]], dict[str, dict[str, Any]]]] = []
+    raw_semesters_data: list[
+        tuple[int, int, str, list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, str]]]
+    ] = []
     strings_to_translate: list[str] = []
     short_terms_to_translate: list[str] = []
     staff_names_to_translate: list[str] = []
+    sap_offline = False
+    sap_failed_semesters: list[str] = []
 
     for year, sap_sem, cf_sem in semesters_parsed:
         print(f"Fetching semester {year}-{sap_sem} (CheeseFork {cf_sem})...")
         cf_courses = fetch_cheesefork_semester(year, sap_sem)
-        sap_courses = fetch_sap_english_courses(year, sap_sem)
-        print(f"  CheeseFork courses: {len(cf_courses)}, SAP English courses: {len(sap_courses)}")
-        raw_semesters_data.append((year, sap_sem, cf_sem, cf_courses, sap_courses))
+        existing_bundle: dict[str, dict[str, str]] = {}
+        sap_failed = False
+
+        if sap_offline:
+            sap_courses = {}
+            sap_failed = True
+            sap_failed_semesters.append(f"{year}-{sap_sem}")
+            print(f"  Skipping SAP fetch for {year}-{sap_sem} (portal already unreachable); preserving existing bundle.")
+        else:
+            try:
+                sap_courses = fetch_sap_english_courses(year, sap_sem)
+            except (requests.RequestException, RuntimeError) as exc:
+                if args.strict_sap:
+                    raise
+                sap_courses = {}
+                sap_failed = True
+                sap_failed_semesters.append(f"{year}-{sap_sem}")
+                if isinstance(exc, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+                    sap_offline = True
+                print(
+                    f"::warning::Technion SAP OData unavailable for {year}-{sap_sem} ({exc}); "
+                    "preserving existing official English course data and using cached translations for new items.",
+                    file=sys.stderr,
+                )
+
+        if sap_failed:
+            existing_bundle = load_json(OUT_DATA_DIR / f"courses_en_{cf_sem}.json", {}).get("courses", {})
+
+        print(
+            f"  CheeseFork courses: {len(cf_courses)}, SAP English courses: {len(sap_courses)}"
+            + (f", preserved existing: {len(existing_bundle)}" if sap_failed else "")
+        )
+        raw_semesters_data.append((year, sap_sem, cf_sem, cf_courses, sap_courses, existing_bundle))
 
         for c in cf_courses:
             g = c.get("general", {})
             cnum = g.get("מספר מקצוע", "")
             sap = sap_courses.get(cnum, {})
+            prev = existing_bundle.get(cnum, {}) if sap_failed else {}
 
             # Course name fallback check
             sap_name = clean_sap_course_name(sap.get("Name", ""))
+            prev_name = (prev.get("n") or "").strip()
             heb_name = (g.get("שם מקצוע") or "").strip()
-            if (not sap_name or has_hebrew(sap_name)) and has_hebrew(heb_name):
+            if (
+                (not sap_name or has_hebrew(sap_name))
+                and (not prev_name or has_hebrew(prev_name))
+                and has_hebrew(heb_name)
+            ):
                 short_terms_to_translate.append(heb_name)
 
             # Syllabus fallback check
             sap_syl = (sap.get("StudyContentDescription") or "").strip()
+            prev_syl = (prev.get("s") or "").strip()
             heb_syl = (g.get("סילבוס") or "").strip()
-            if (not sap_syl or has_hebrew(sap_syl)) and has_hebrew(heb_syl):
+            if (
+                (not sap_syl or has_hebrew(sap_syl))
+                and (not prev_syl or has_hebrew(prev_syl))
+                and has_hebrew(heb_syl)
+            ):
                 strings_to_translate.append(heb_syl)
 
             # Notes
@@ -437,8 +500,11 @@ def main() -> None:
             fac = (g.get("פקולטה") or "").strip()
             if fac and fac not in faculties_map:
                 sap_org = (sap.get("OrgText") or "").strip()
+                existing_fac = (existing_faculties_map.get(fac) or "").strip() if sap_failed else ""
                 if sap_org and not has_hebrew(sap_org):
                     faculties_map[fac] = sap_org
+                elif existing_fac and not has_hebrew(existing_fac):
+                    faculties_map[fac] = existing_fac
                 elif has_hebrew(fac):
                     short_terms_to_translate.append(fac)
 
@@ -458,6 +524,10 @@ def main() -> None:
                         staff_map[h_line] = en_full
 
             for h_line in heb_resp_lines:
+                if sap_failed and h_line not in staff_map:
+                    prev_staff = (existing_staff_map.get(h_line) or "").strip()
+                    if prev_staff and not has_hebrew(prev_staff):
+                        staff_map[h_line] = prev_staff
                 if h_line not in staff_map and has_hebrew(h_line):
                     rest = h_line
                     for ht in sorted(academic_titles.keys(), key=len, reverse=True):
@@ -489,7 +559,7 @@ def main() -> None:
     translate_with_cache(strings_to_translate, cache, "notes/syllabi")
 
     # Populate remaining mappings in common_dict
-    for _, _, _, cf_courses, _ in raw_semesters_data:
+    for _, _, _, cf_courses, _, _ in raw_semesters_data:
         for c in cf_courses:
             g = c.get("general", {})
             fac = (g.get("פקולטה") or "").strip()
@@ -519,7 +589,7 @@ def main() -> None:
     OUT_DATA_DIR.mkdir(parents=True, exist_ok=True)
     bundled_semesters = []
 
-    for year, sap_sem, cf_sem, cf_courses, sap_courses in raw_semesters_data:
+    for year, sap_sem, cf_sem, cf_courses, sap_courses, existing_bundle in raw_semesters_data:
         courses_out: dict[str, dict[str, str]] = {}
         stats = {"total": 0, "sap_name": 0, "sap_syl": 0, "heb_name_left": 0, "heb_syl_left": 0, "heb_note_left": 0}
 
@@ -530,17 +600,26 @@ def main() -> None:
                 continue
             stats["total"] += 1
             sap = sap_courses.get(cnum, {})
+            prev = existing_bundle.get(cnum, {})
 
             sap_name = clean_sap_course_name(sap.get("Name", ""))
+            prev_name = (prev.get("n") or "").strip()
             if sap_name and not has_hebrew(sap_name):
                 en_name = sap_name
+                stats["sap_name"] += 1
+            elif prev_name and not has_hebrew(prev_name):
+                en_name = prev_name
                 stats["sap_name"] += 1
             else:
                 en_name = lookup_cached(g.get("שם מקצוע", ""), cache)
 
             sap_syl = (sap.get("StudyContentDescription") or "").strip()
+            prev_syl = (prev.get("s") or "").strip()
             if sap_syl and not has_hebrew(sap_syl):
                 en_syl = sap_syl
+                stats["sap_syl"] += 1
+            elif prev_syl and not has_hebrew(prev_syl):
+                en_syl = prev_syl
                 stats["sap_syl"] += 1
             else:
                 en_syl = lookup_cached(g.get("סילבוס", ""), cache)
@@ -555,6 +634,10 @@ def main() -> None:
                 stats["heb_note_left"] += 1
 
             en_resp = format_sap_responsible(sap.get("Responsible", {}).get("results", []))
+            if not en_resp:
+                prev_resp = (prev.get("r") or "").strip()
+                if prev_resp and not has_hebrew(prev_resp):
+                    en_resp = prev_resp
             if not en_resp and g.get("אחראים"):
                 en_resp = "\n".join(
                     staff_map.get(line.strip(), line.strip())
