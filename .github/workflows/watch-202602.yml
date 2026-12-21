@@ -1,0 +1,45 @@
+name: Watch Technion 202602 (Spring 2027)
+
+on:
+  schedule:
+    - cron: '0 1,13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check last_semesters.json for 2026-201 (202602)
+        run: |
+          python3 - <<'EOF'
+          import json
+          import sys
+          import urllib.request
+
+          url = "https://michael-maltsev.github.io/technion-sap-info-fetcher/last_semesters.json"
+          try:
+              with urllib.request.urlopen(url, timeout=30) as resp:
+                  data = json.load(resp)
+          except Exception as e:
+              print(f"::warning::Failed to fetch {url}: {e} (skipping to avoid false alert)")
+              sys.exit(0)
+
+          found = [
+              item for item in data
+              if isinstance(item, dict) and item.get("year") == 2026 and item.get("semester") == 201
+          ]
+          if found:
+              entry = found[0]
+              print(
+                  f"::error title=Spring 2027 (202602) Schedule Live::"
+                  f"Technion SAP published 2026-201 ({entry.get('start')} ~ {entry.get('end')}). "
+                  f"CheeseFork syncs daily at 09:00 UTC: https://cheesefork.cf/ — disable this workflow after reading."
+              )
+              sys.exit(1)
+
+          print("2026-201 (Spring 2027 / 202602) not yet published. Current entries:", data)
+          EOF
